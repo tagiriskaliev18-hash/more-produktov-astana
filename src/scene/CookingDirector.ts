@@ -328,9 +328,16 @@ export class CookingDirector {
     this.callbacks.onProgress(progressVal, step.title, clampedIdx);
   }
 
-  playFullCookingFilm(dish: DishProduct) {
+  playFromStep(dish: DishProduct, stepIndex: number) {
+    const stepTimes = [0, 1.72, 3.45, 6.60];
+    const t = stepTimes[Math.max(0, Math.min(3, stepIndex))];
+    this.playFullCookingFilm(dish, true);
+    this.activeTl?.play(t);
+  }
+
+  playFullCookingFilm(dish: DishProduct, forcePlay = false) {
     this.killActive();
-    if (this.reducedMotion) {
+    if (this.reducedMotion && !forcePlay) {
       this.jumpToRecipeStep(dish, 3);
       this.callbacks.onComplete();
       return;
@@ -543,6 +550,16 @@ export class CookingDirector {
         const puffY = s * 1.12;
         tl.to(p.scale, { x: s * 1.04, y: puffY, z: s * 1.04, duration: 1.65, ease: 'power2.out' }, 3.6 + idx * 0.05);
       });
+    } else if (dish.cookMethod === 'board') {
+      r.foodPieces.forEach((p, idx) => {
+        const t = cookTargets[idx] ?? cookTargets[0];
+        const liftAt = 3.55 + idx * 0.12;
+        tl.to(p.position, { y: t.y + 0.14, duration: 0.45, ease: 'power2.out' }, liftAt);
+        tl.to(p.position, { y: t.y, duration: 0.42, ease: 'power2.inOut' }, liftAt + 0.48);
+        tl.to(p.rotation, { y: t.ry + 0.55, duration: 1.15, ease: 'sine.inOut' }, liftAt);
+        tl.to(p.scale, { x: t.scale * 1.06, y: t.scale * 1.06, z: t.scale * 1.06, duration: 1.1, ease: 'power2.out' }, liftAt);
+      });
+      tl.call(() => r.burst.emit(new THREE.Vector3(ZONE_X.stove, 0.56, 0.0), 'frost'), undefined, 4.60);
     }
 
     // ------------------------------------------------------------------

@@ -157,48 +157,69 @@ def import_meshy_mesh(glb_path, target_name, target_xy, target_tris=3000, scale_
 
 
 def build_caviar_tartlet():
-    # Golden toasted brioche buttered toast base
-    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.31, depth=0.10, location=(0, 0, 0.05))
+    # Deep golden toasted brioche canape base (LINEAR RGB -> crisp rich crust tone!)
+    bpy.ops.mesh.primitive_cylinder_add(vertices=32, radius=0.31, depth=0.105, location=(0, 0, 0.052))
     base = bpy.context.active_object
     base.name = "CaviarToastBase"
     for v in base.data.vertices:
         ang = math.atan2(v.co.y, v.co.x)
-        v.co.x *= 1.04 + 0.04 * math.sin(ang * 3.0)
-        v.co.y *= 0.96 + 0.04 * math.cos(ang * 2.0)
+        v.co.x *= 1.04 + 0.045 * math.sin(ang * 3.0)
+        v.co.y *= 0.96 + 0.045 * math.cos(ang * 2.0)
         if v.co.z > 0.04:
             v.co.x *= 0.94
             v.co.y *= 0.94
     set_smooth(base)
-    m_bread = make_mat("Meshy_CaviarToast", (0.86, 0.65, 0.36), roughness=0.62)
+    m_bread = make_mat("Meshy_CaviarToast", (0.56, 0.27, 0.075), roughness=0.58)
     base.data.materials.append(m_bread)
 
-    # Butter pat ring
-    bpy.ops.mesh.primitive_cylinder_add(vertices=24, radius=0.25, depth=0.032, location=(0, 0, 0.105))
+    # Rich whipped golden dairy butter cushion
+    bpy.ops.mesh.primitive_cylinder_add(vertices=28, radius=0.255, depth=0.036, location=(0, 0, 0.11))
     butter = bpy.context.active_object
     butter.name = "CaviarButter"
     set_smooth(butter)
-    m_butter = make_mat("Meshy_CaviarButter", (0.97, 0.89, 0.62), roughness=0.28)
+    m_butter = make_mat("Meshy_CaviarButter", (0.86, 0.62, 0.14), roughness=0.22)
     butter.data.materials.append(m_butter)
 
-    # ~72 glistening ruby-orange salmon roe pearls
-    m_roe = make_mat("Meshy_CaviarRoe", (0.94, 0.22, 0.04), roughness=0.07)
+    # Deep amber-crimson roe cushion core so zero pale gap shows between glass pearls!
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=24, ring_count=12, radius=0.225, location=(0, 0, 0.125))
+    roe_bed = bpy.context.active_object
+    for v in roe_bed.data.vertices:
+        if v.co.z < 0:
+            v.co.z = 0
+        else:
+            v.co.z *= 0.28
+    set_smooth(roe_bed)
+    m_roe_bed = make_mat("Meshy_CaviarRoeBed", (0.32, 0.014, 0.001), roughness=0.12)
+    roe_bed.data.materials.append(m_roe_bed)
+
+    # ~96 tightly packed, dome-mounded jewel ruby-orange salmon/keta roe pearls
+    m_roe = make_mat("Meshy_CaviarRoe", (0.58, 0.036, 0.0025), roughness=0.04)
     rng = random.Random(42)
     roe_objs = []
-    for ring_i, (count, r_rad, z_off) in enumerate([(1, 0.0, 0.155), (8, 0.058, 0.148), (15, 0.112, 0.138), (22, 0.168, 0.128), (24, 0.215, 0.118)]):
+    rings = [
+        (1, 0.0, 0.195),
+        (7, 0.048, 0.188),
+        (14, 0.095, 0.175),
+        (20, 0.142, 0.160),
+        (26, 0.186, 0.144),
+        (28, 0.222, 0.126),
+    ]
+    for ring_i, (count, r_rad, z_off) in enumerate(rings):
         for k in range(count):
-            a = (k / max(1, count)) * math.tau + ring_i * 0.25 + rng.uniform(-0.08, 0.08)
-            rr = r_rad + rng.uniform(-0.008, 0.008)
+            a = (k / max(1, count)) * math.tau + ring_i * 0.31 + rng.uniform(-0.07, 0.07)
+            rr = r_rad + rng.uniform(-0.007, 0.007)
             x = math.cos(a) * rr
             y = math.sin(a) * rr
-            z = z_off + rng.uniform(-0.004, 0.006)
-            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.028, location=(x, y, z))
+            z = z_off + rng.uniform(-0.004, 0.007)
+            rad = rng.uniform(0.029, 0.035)
+            bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=rad, location=(x, y, z))
             r_obj = bpy.context.active_object
             set_smooth(r_obj)
             r_obj.data.materials.append(m_roe)
             roe_objs.append(r_obj)
 
     bpy.ops.object.select_all(action="DESELECT")
-    for o in [base, butter] + roe_objs:
+    for o in [base, butter, roe_bed] + roe_objs:
         o.select_set(True)
     bpy.context.view_layer.objects.active = base
     bpy.ops.object.join()
@@ -209,11 +230,10 @@ def build_caviar_tartlet():
 
 
 def build_mussel_piece():
-    # Deep indigo-slate mussel half-shell + plump saffron mussel meat + sun-dried tomato
-    bpy.ops.mesh.primitive_uv_sphere_add(segments=20, ring_count=12, radius=0.26, location=(0, 0, 0))
+    # Glossy wet obsidian-navy mussel half-shell + vivid saffron meat + ruby sun-dried tomato
+    bpy.ops.mesh.primitive_uv_sphere_add(segments=22, ring_count=14, radius=0.26, location=(0, 0, 0))
     shell = bpy.context.active_object
     for v in shell.data.vertices:
-        # Taper into almond-tear mussel shell shape, hollow upper side
         if v.co.z > 0.02:
             v.co.z = 0.02 - (v.co.z - 0.02) * 0.35
         t = (v.co.x + 0.26) / 0.52
@@ -222,26 +242,26 @@ def build_mussel_piece():
         v.co.y *= 0.68 * taper
         v.co.z *= 0.48
     set_smooth(shell)
-    shell.data.materials.append(make_mat("Meshy_MusselShell", (0.11, 0.13, 0.19), roughness=0.28))
+    shell.data.materials.append(make_mat("Meshy_MusselShell", (0.015, 0.022, 0.045), roughness=0.14))
 
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.145, location=(0.03, 0, 0.06))
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=2, radius=0.15, location=(0.03, 0, 0.062))
     meat = bpy.context.active_object
     for v in meat.data.vertices:
         v.co.x *= 1.36
-        v.co.y *= 0.72
-        v.co.z *= 0.52
-        n = noise(Vector((v.co.x * 12, v.co.y * 12, v.co.z * 12))) * 0.014
+        v.co.y *= 0.74
+        v.co.z *= 0.54
+        n = noise(Vector((v.co.x * 12, v.co.y * 12, v.co.z * 12))) * 0.016
         v.co.x += n
         v.co.y += n
     set_smooth(meat)
-    meat.data.materials.append(make_mat("Meshy_MusselMeat", (0.93, 0.54, 0.22), roughness=0.18))
+    meat.data.materials.append(make_mat("Meshy_MusselMeat", (0.62, 0.18, 0.025), roughness=0.10))
 
-    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.055, location=(-0.05, 0.03, 0.11))
+    bpy.ops.mesh.primitive_ico_sphere_add(subdivisions=1, radius=0.058, location=(-0.05, 0.03, 0.115))
     tomato = bpy.context.active_object
-    tomato.scale = (1.3, 0.65, 0.42)
+    tomato.scale = (1.3, 0.68, 0.44)
     bpy.ops.object.transform_apply(scale=True)
     set_smooth(tomato)
-    tomato.data.materials.append(make_mat("Meshy_MusselTomato", (0.76, 0.14, 0.09), roughness=0.22))
+    tomato.data.materials.append(make_mat("Meshy_MusselTomato", (0.44, 0.015, 0.008), roughness=0.12))
 
     bpy.ops.object.select_all(action="DESELECT")
     for o in (shell, meat, tomato):
@@ -255,17 +275,19 @@ def build_mussel_piece():
 
 
 def build_squid_ring():
-    bpy.ops.mesh.primitive_torus_add(major_segments=26, minor_segments=12, major_radius=0.17, minor_radius=0.055, location=(0, 0, 0))
+    bpy.ops.mesh.primitive_torus_add(major_segments=32, minor_segments=14, major_radius=0.175, minor_radius=0.058, location=(0, 0, 0))
     ring = bpy.context.active_object
     ring.name = "Seafood_SquidRing"
     for v in ring.data.vertices:
         ang = math.atan2(v.co.y, v.co.x)
-        v.co.x *= 1.06 + 0.08 * math.sin(ang * 2.0)
-        v.co.z *= 0.85
+        ripple = 1.0 + 0.08 * math.sin(ang * 3.0) + 0.05 * math.cos(ang * 5.0)
+        v.co.x *= 1.08 * ripple
+        v.co.y *= 0.94 * ripple
+        v.co.z *= 0.88 + 0.12 * math.sin(ang * 2.0)
     set_smooth(ring)
     add_planar_uv(ring)
     ground_and_center(ring)
-    ring.data.materials.append(make_mat("Meshy_SquidPearl", (0.95, 0.88, 0.78), roughness=0.18))
+    ring.data.materials.append(make_mat("Meshy_SquidPearl", (0.68, 0.48, 0.28), roughness=0.12))
     return ring
 
 
@@ -276,13 +298,13 @@ def build_white_fillet():
     for v in f.data.vertices:
         v.co.x *= 1.24
         v.co.y *= 0.76
-        v.co.z *= 0.34
-        flake = math.sin(v.co.x * 26.0 + v.co.y * 10.0) * 0.010
+        v.co.z *= 0.36
+        flake = math.sin(v.co.x * 26.0 + v.co.y * 10.0) * 0.014
         v.co.z += flake
     set_smooth(f)
     add_planar_uv(f)
     ground_and_center(f)
-    f.data.materials.append(make_mat("Meshy_WhiteFillet", (0.96, 0.94, 0.89), roughness=0.24))
+    f.data.materials.append(make_mat("Meshy_WhiteFillet", (0.76, 0.62, 0.40), roughness=0.16))
     return f
 
 

@@ -65,13 +65,12 @@ export interface DishProduct {
   recipe: DishRecipe;
 }
 
-export interface ComboSet {
+export interface StoreHighlight {
   id: string;
-  name: string;
-  price: number;
-  itemsSummary: string;
   tag: string;
-  image: string;
+  title: string;
+  summary: string;
+  ctaLabel: string;
 }
 
 export const SHOP_INFO = {
@@ -729,30 +728,30 @@ export const DISHES: DishProduct[] = [
   },
 ];
 
-export const COMBO_SETS: ComboSet[] = [
+export const STORE_HIGHLIGHTS: StoreHighlight[] = [
   {
-    id: 'set-astana-dinner',
-    name: 'Сет «Столичный ужин»',
-    price: 13900,
-    itemsSummary: 'Форель тушка (1 кг), бокс сёмги (330 г), креветки Эквадор и мидии с вялеными томатами',
-    tag: 'Хит Астаны',
-    image: '/images/set-1.jpg',
+    id: 'astana-chilled',
+    tag: 'Свежие поставки',
+    title: 'Форель 5 100 ₸/кг и бокс сёмги 3 200 ₸',
+    summary:
+      'Охлаждённая радужная форель и порционное филе норвежской сёмги (330 г) без костей прямо с витрины Гастронома №1.',
+    ctaLabel: 'Уточнить привоз в WhatsApp',
   },
   {
-    id: 'set-astana-caviar',
-    name: 'Сет «Икорный приём»',
-    price: 14500,
-    itemsSummary: 'Икра кеты (100 г), слабосолёная сёмга бокс (330 г), морской коктейль и кальмар «Меридиан»',
-    tag: 'К празднику',
-    image: '/images/set-2.jpg',
+    id: 'astana-caviar',
+    tag: 'Малосольная',
+    title: 'Красная икра кеты от 8 500 ₸',
+    summary:
+      'Крупное отборное зерно без лишней влаги и горечи, а также линейка морепродуктов «Меридиан» (мидии, морской коктейль, кальмар).',
+    ctaLabel: 'Проверить наличие в WhatsApp',
   },
   {
-    id: 'set-astana-family',
-    name: 'Сет «Большой морской»',
-    price: 16800,
-    itemsSummary: 'Форель, морской окунь б/г, королевские креветки, мидии и кольца кальмара «Меридиан»',
-    tag: 'Для всей семьи',
-    image: '/images/set-3.jpg',
+    id: 'astana-delivery',
+    tag: 'ЖК Asylym Prime',
+    title: 'Самовывоз на Бокейхана, 16 и доставка',
+    summary:
+      'Открыты ежедневно 10:00–21:00 без выходных (вход со стороны Бокейхана). Быстрая отправка по Астане в термопакетах день в день.',
+    ctaLabel: 'Заказать доставку в WhatsApp',
   },
 ];
 

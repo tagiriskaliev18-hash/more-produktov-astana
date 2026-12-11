@@ -93,7 +93,7 @@ export function createHoneyOakTexture(): { map: THREE.CanvasTexture; bumpMap: TH
   const [bc, bctx] = makeCanvas(S, S);
   const rand = mulberry32(7339);
 
-  ctx.fillStyle = '#7E4F28';
+  ctx.fillStyle = '#5A3516';
   ctx.fillRect(0, 0, S, S);
   bctx.fillStyle = '#808080';
   bctx.fillRect(0, 0, S, S);
@@ -103,11 +103,11 @@ export function createHoneyOakTexture(): { map: THREE.CanvasTexture; bumpMap: TH
 
   for (let p = 0; p < plankCount; p++) {
     const y0 = p * plankH;
-    const toneShift = (rand() - 0.5) * 20;
+    const toneShift = (rand() - 0.5) * 18;
     const grad = ctx.createLinearGradient(0, y0, S, y0 + plankH);
-    grad.addColorStop(0, `rgb(${122 + toneShift}, ${76 + toneShift * 0.72}, ${38 + toneShift * 0.45})`);
-    grad.addColorStop(0.5, `rgb(${136 + toneShift}, ${88 + toneShift * 0.72}, ${46 + toneShift * 0.45})`);
-    grad.addColorStop(1, `rgb(${116 + toneShift}, ${72 + toneShift * 0.72}, ${35 + toneShift * 0.45})`);
+    grad.addColorStop(0, `rgb(${86 + toneShift}, ${52 + toneShift * 0.72}, ${24 + toneShift * 0.45})`);
+    grad.addColorStop(0.5, `rgb(${98 + toneShift}, ${60 + toneShift * 0.72}, ${28 + toneShift * 0.45})`);
+    grad.addColorStop(1, `rgb(${80 + toneShift}, ${48 + toneShift * 0.72}, ${21 + toneShift * 0.45})`);
     ctx.fillStyle = grad;
     ctx.fillRect(0, y0, S, plankH);
 
@@ -546,6 +546,7 @@ export function createFoodCookTextures(dish: DishProduct): {
 export function createAinushaPouchTexture(
   dish: DishProduct,
   dishPhoto?: HTMLImageElement | null,
+  brandLogo?: HTMLImageElement | null,
 ): THREE.CanvasTexture {
   const W = 1024;
   const H = 1280;
@@ -651,7 +652,7 @@ export function createAinushaPouchTexture(
     ctx.fill();
   }
 
-  // 4. Coastal Navy Brand Oval Logo overlapping photo seam!
+  // 4. Authentic Brand Badge (real Instagram circular logo + storefront oval) overlapping photo seam!
   const lx = W / 2;
   const ly = 515;
   ctx.save();
@@ -660,29 +661,55 @@ export function createAinushaPouchTexture(
   ctx.shadowOffsetY = 8;
   ctx.fillStyle = '#FFFFFF';
   ctx.beginPath();
-  ctx.ellipse(lx, ly, 336, 116, 0, 0, Math.PI * 2);
+  ctx.ellipse(lx, ly, 346, 118, 0, 0, Math.PI * 2);
   ctx.fill();
   ctx.restore();
 
   ctx.fillStyle = dish.pouchColorHex;
   ctx.beginPath();
-  ctx.ellipse(lx, ly, 316, 98, 0, 0, Math.PI * 2);
+  ctx.ellipse(lx, ly, 326, 100, 0, 0, Math.PI * 2);
   ctx.fill();
 
-  ctx.fillStyle = '#4ED3E6';
-  for (let i = -3; i <= 3; i++) {
+  const hasLogo = Boolean(brandLogo && brandLogo.complete && brandLogo.naturalWidth > 0);
+  if (hasLogo && brandLogo) {
+    const lr = 76;
+    const lcx = 265;
+    const lcy = ly;
+    ctx.save();
     ctx.beginPath();
-    ctx.ellipse(lx + i * 20, ly - 58 + Math.abs(i) * 1.4, 7.5, 3.6, i * 0.14, 0, Math.PI * 2);
+    ctx.arc(lcx, lcy, lr + 5, 0, Math.PI * 2);
+    ctx.fillStyle = '#FFFFFF';
     ctx.fill();
-  }
+    ctx.beginPath();
+    ctx.arc(lcx, lcy, lr, 0, Math.PI * 2);
+    ctx.clip();
+    ctx.drawImage(brandLogo, lcx - lr, lcy - lr, lr * 2, lr * 2);
+    ctx.restore();
 
-  ctx.fillStyle = '#FFFFFF';
-  ctx.textAlign = 'center';
-  ctx.font = '800 54px "Manrope", "Golos Text", sans-serif';
-  ctx.fillText(SHOP_INFO.brandName.toUpperCase(), lx, ly + 18);
-  ctx.font = '600 24px "Manrope", sans-serif';
-  ctx.fillStyle = '#DFF7FB';
-  ctx.fillText(SHOP_INFO.taglineKz, lx, ly + 62);
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'left';
+    ctx.font = '800 44px "Manrope", "Golos Text", sans-serif';
+    ctx.fillText(SHOP_INFO.brandName.toUpperCase(), 364, ly + 8);
+    ctx.font = '600 22px "Manrope", sans-serif';
+    ctx.fillStyle = '#DFF7FB';
+    ctx.fillText(SHOP_INFO.taglineKz, 364, ly + 48);
+    ctx.textAlign = 'center';
+  } else {
+    ctx.fillStyle = '#4ED3E6';
+    for (let i = -3; i <= 3; i++) {
+      ctx.beginPath();
+      ctx.ellipse(lx + i * 20, ly - 58 + Math.abs(i) * 1.4, 7.5, 3.6, i * 0.14, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    ctx.fillStyle = '#FFFFFF';
+    ctx.textAlign = 'center';
+    ctx.font = '800 54px "Manrope", "Golos Text", sans-serif';
+    ctx.fillText(SHOP_INFO.brandName.toUpperCase(), lx, ly + 18);
+    ctx.font = '600 24px "Manrope", sans-serif';
+    ctx.fillStyle = '#DFF7FB';
+    ctx.fillText(SHOP_INFO.taglineKz, lx, ly + 62);
+  }
 
   // 5. Bold High-Contrast Bilingual Product Name
   const titleColor = isLightCenter ? dish.pouchColorHex : '#FFFFFF';
