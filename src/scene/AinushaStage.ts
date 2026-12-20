@@ -55,6 +55,7 @@ function fetchGlbBuffer(url: string): Promise<ArrayBuffer> {
       return res.arrayBuffer();
     });
     glbBufferCache.set(url, p);
+    p.catch(() => glbBufferCache.delete(url));
   }
   return p;
 }

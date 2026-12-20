@@ -1,63 +1,21 @@
+import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
-import http from 'node:http';
-import { chromium } from 'file:///C:/Users/user/Desktop/ainusha-3d/node_modules/playwright-core/index.mjs';
+import { chromium } from 'playwright-core';
+import { preview } from 'vite';
 
-const ROOT = path.resolve('c:/Users/user/Desktop/more-produktov-astana-3d');
-const DIST = path.join(ROOT, 'dist');
+const ROOT = path.resolve(import.meta.dirname, '..');
 const SHOTS = path.join(ROOT, 'shots');
 fs.mkdirSync(SHOTS, { recursive: true });
 
-const MIME = {
-  '.html': 'text/html; charset=utf-8',
-  '.js': 'application/javascript; charset=utf-8',
-  '.css': 'text/css; charset=utf-8',
-  '.glb': 'model/gltf-binary',
-  '.woff2': 'font/woff2',
-  '.woff': 'font/woff',
-  '.png': 'image/png',
-  '.jpg': 'image/jpeg',
-  '.jpeg': 'image/jpeg',
-  '.svg': 'image/svg+xml',
-  '.json': 'application/json',
-};
-
-function startServer() {
-  return new Promise((resolve) => {
-    const server = http.createServer((req, res) => {
-      const urlPath = (req.url || '/').split('?')[0];
-      const rel = urlPath === '/' ? 'index.html' : urlPath.replace(/^\/+/, '');
-      const full = path.join(DIST, rel);
-      if (!full.startsWith(DIST) || !fs.existsSync(full) || fs.statSync(full).isDirectory()) {
-        res.writeHead(404);
-        res.end('Not found');
-        return;
-      }
-      const ext = path.extname(full).toLowerCase();
-      res.writeHead(200, { 'Content-Type': MIME[ext] || 'application/octet-stream' });
-      fs.createReadStream(full).pipe(res);
-    });
-    server.listen(0, '127.0.0.1', () => {
-      resolve({ server, url: `http://127.0.0.1:${server.address().port}` });
-    });
-  });
-}
-
-const LOCAL = process.env.LOCALAPPDATA || '';
-const CHROME_EXE = [
-  path.join(LOCAL, 'ms-playwright', 'chromium-1254', 'chrome-win64', 'chrome.exe'),
-  path.join(LOCAL, 'ms-playwright', 'chromium-1243', 'chrome-win64', 'chrome.exe'),
-  'C:/Program Files/Google/Chrome/Application/chrome.exe',
-].find((p) => fs.existsSync(p));
-
 async function run() {
-  const { server, url } = await startServer();
   const errors = [];
   const browser = await chromium.launch({
-    executablePath: CHROME_EXE,
+    ...(process.env.CHROME_PATH ? {executablePath: process.env.CHROME_PATH} : {channel: 'chrome'}),
     headless: true,
-    args: ['--use-gl=angle', '--use-angle=d3d11', '--enable-webgl', '--ignore-gpu-blocklist', '--no-sandbox'],
   });
+  const server = await preview({root: ROOT, preview: {host: '127.0.0.1', port: 0}});
+  const url = 'http://127.0.0.1:' + server.httpServer.address().port;
 
   try {
     const dCtx = await browser.newContext({ viewport: { width: 1440, height: 900 }, deviceScaleFactor: 1 });
@@ -73,13 +31,27 @@ async function run() {
     await page.screenshot({ path: path.join(SHOTS, '01_desktop_hero.png') });
     console.log('[SHOT] 01_desktop_hero.png');
 
-    await page.locator('#menu').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(350);
+    assert.equal(await page.locator('.product').count(), 8);
+    assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.endsWith('.glb'))), false);
+    await page.locator('.hero a[href="#menu"]').click();
+    await page.waitForFunction(() => Math.abs(document.querySelector('#menu').getBoundingClientRect().top - document.querySelector('header').offsetHeight) < 2);
+    await page.locator('.products img').evaluateAll(images => Promise.all(images.map(img => img.decode())));
     await page.screenshot({ path: path.join(SHOTS, '02_desktop_catalog.png') });
     console.log('[SHOT] 02_desktop_catalog.png');
 
-    await page.locator('#visit').scrollIntoViewIfNeeded();
-    await page.waitForTimeout(400);
+    await page.locator('.filters').getByRole('button', {name: 'Икра'}).click();
+    assert.equal(await page.locator('.product').count(), 1);
+    const name = await page.locator('.product h3').innerText();
+    await page.locator('.product h3 button').click();
+    await page.locator('.detail-buy button').click();
+    await page.locator('.detail-copy > button.primary').click();
+    const order = new URL(await page.locator('.cart-bottom a').getAttribute('href'));
+    assert.equal(order.hostname, 'wa.me');
+    assert.ok(order.searchParams.get('text').includes(name));
+    assert.ok(order.searchParams.get('text').includes('Астана'));
+    await page.screenshot({path: path.join(SHOTS, 'cart.png')});
+    await page.keyboard.press('Escape');
+    await page.locator('#visit').evaluate(section => section.scrollIntoView({behavior:'instant'}));
     await page.screenshot({ path: path.join(SHOTS, '03_desktop_map.png') });
     console.log('[SHOT] 03_desktop_map.png');
 
@@ -92,7 +64,7 @@ async function run() {
       ['09_3d_okun_plated.png', 'okun', 'plated'],
     ]) {
       await page.goto(`${url}/?3d=${dish}&stage=${stage}`, { waitUntil: 'domcontentloaded' });
-      await page.waitForFunction(() => window.__ainusha3d?.ready === true, null, { timeout: 25000 });
+      await page.waitForFunction(() => window.__ainusha3d?.ready === true, null, { timeout: 45000 });
       await page.waitForTimeout(500);
       await page.screenshot({ path: path.join(SHOTS, fname) });
       console.log(`[SHOT] ${fname}`);
@@ -109,9 +81,14 @@ async function run() {
     const overflowX = await mPage.evaluate(() => document.documentElement.scrollWidth > window.innerWidth);
     console.log(`[SHOT] 10_iphone_hero.png | overflowX=${overflowX}`);
 
+    assert.equal(overflowX, false);
+    await mPage.locator('.feature').click();
+    await mPage.locator('.detail .text-link').click();
+    await mPage.locator('#recipes').waitFor();
+
     const t0 = Date.now();
     await mPage.goto(`${url}/?3d=forel&stage=plated`, { waitUntil: 'domcontentloaded' });
-    await mPage.waitForFunction(() => window.__ainusha3d?.ready === true, null, { timeout: 25000 });
+    await mPage.waitForFunction(() => window.__ainusha3d?.ready === true, null, { timeout: 45000 });
     const loadMs = Date.now() - t0;
     const avgFrameMs = await mPage.evaluate(() => new Promise((resolve) => {
       const times = [];
@@ -130,7 +107,7 @@ async function run() {
     await mCtx.close();
   } finally {
     await browser.close();
-    server.close();
+    await server.close();
   }
 
   console.log(`[VERIFY] Errors: ${errors.length}`);

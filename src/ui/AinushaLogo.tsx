@@ -15,15 +15,15 @@ export const AinushaLogo: React.FC<LogoProps> = ({ compact = false }) => {
   return (
     <span className={`ainusha-logo ${compact ? 'ainusha-logo--compact' : ''}`}>
       <img
-        src={`${base}images/logo.png`}
-        alt={`${SHOP_INFO.brandName} — логотип ${SHOP_INFO.handle}`}
+        src={`${base}images/shop/logo.webp`}
+        alt=""
         width={size}
         height={size}
         className="brand-logo-img"
       />
       <span className="brand-logo-text">
         <span className="brand-logo-title">{SHOP_INFO.brandName}</span>
-        <span className="brand-logo-sub">АСТАНА · БОКЕЙХАНА, 16</span>
+        <span className="brand-logo-sub">{SHOP_INFO.city} · {SHOP_INFO.shortAddress}</span>
       </span>
     </span>
   );

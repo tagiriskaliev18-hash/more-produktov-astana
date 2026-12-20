@@ -1,3 +1,4 @@
+import '../styles/theater.css';
 import React, { useEffect, useRef, useState } from 'react';
 import { BookOpen, ChefHat, Flame, MapPin, MessageCircle, RotateCcw, X } from 'lucide-react';
 import {
@@ -42,6 +43,8 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
   onClose,
   onFindShop,
 }) => {
+  const modalRef = useRef<HTMLDialogElement>(null);
+  const [failed, setFailed] = useState(false);
   const hostRef = useRef<HTMLDivElement | null>(null);
   const calloutRef = useRef<HTMLDivElement | null>(null);
   const dotRef = useRef<HTMLDivElement | null>(null);
@@ -63,21 +66,25 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
     activeStepRef.current = activeStepIdx;
   }, [activeStepIdx]);
 
-  // Close cleanly with Escape key
+  // A native dialog traps focus and restores it on Escape or close.
   useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+    const modal = modalRef.current!;
+    modal.showModal();
+    return () => modal.close();
+  }, []);
 
   useEffect(() => {
     const container = hostRef.current;
     if (!container) return;
     let cancelled = false;
 
-    const stage = new AinushaStage(container);
+    let stage: AinushaStage;
+    try {
+      stage = new AinushaStage(container);
+    } catch {
+      setFailed(true);
+      return;
+    }
     const director = new CookingDirector(stage, {
       onStageChange: () => {},
       onProgress: (p, _text, stepIdx) => {
@@ -170,7 +177,9 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
         };
       })
       .catch((err) => {
+        if (cancelled) return;
         console.error('3D theater load error:', err);
+        setFailed(true);
       });
 
     return () => {
@@ -197,10 +206,10 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
   };
 
   return (
-    <div
+    <dialog
+      ref={modalRef}
       className="theater-backdrop"
-      role="dialog"
-      aria-modal="true"
+      onCancel={onClose}
       aria-label={`3D-приготовление по рецепту: ${dish.name}`}
       onClick={onClose}
     >
@@ -222,15 +231,21 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
           </div>
         )}
 
-        {loading && (
+        {failed ? (
+          <div role="status" className="theater-loader">
+            <p>Не удалось открыть 3D. Пошаговый рецепт доступен на странице.</p>
+            <button className="button primary" onClick={onClose}>Вернуться к рецепту</button>
+          </div>
+        ) : loading && (
           <div className="theater-loader">
             <div className="theater-spinner" />
-            <span>Открываем фирменную пачку «{dish.shortName}»…</span>
+            <span>Загружаем 3D-рецепт…</span>
+            <button className="text-link" onClick={onClose}>Отмена</button>
           </div>
         )}
 
         {/* Top Bar: Dish title + Recipe toggle + Close */}
-        <div className="theater-top">
+        <div className="theater-top" inert={loading}>
           <div className="theater-top-left">
             <div className="theater-title-pill">
               <ChefHat size={16} className="theater-chef-icon" />
@@ -258,6 +273,8 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
             <button
               type="button"
               className={`theater-recipe-toggle ${showFullRecipe ? 'is-active' : ''}`}
+              aria-label={showFullRecipe ? 'Скрыть рецепт' : 'Полный рецепт'}
+              aria-expanded={showFullRecipe}
               onClick={() => setShowFullRecipe((v) => !v)}
             >
               <BookOpen size={16} />
@@ -311,7 +328,7 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
         )}
 
         {/* Bottom Dock: 4-step interactive recipe bar + progress + controls */}
-        <div className="theater-bottom">
+        <div className="theater-bottom" inert={loading}>
           <div className="theater-steps-bar" role="tablist" aria-label="Шаги рецепта">
             {dish.recipe.steps.map((st, idx) => (
               <button
@@ -370,12 +387,12 @@ export const CookingTheater: React.FC<CookingTheaterProps> = ({
                 className="btn-theater-primary"
               >
                 <MessageCircle size={16} />
-                <span>Написать в WhatsApp</span>
+                <span>WhatsApp</span>
               </a>
             </div>
           </div>
         </div>
       </div>
-    </div>
+    </dialog>
   );
 };
