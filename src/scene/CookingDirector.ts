@@ -23,12 +23,12 @@ const CAMERA_VANTAGES: Record<
   { posX: number; posY: number; posZ: number; targetX: number; targetY: number; targetZ: number }
 > = {
   pack: {
-    posX: ZONE_X.pack + 0.08,
-    posY: 1.48,
-    posZ: 4.55,
+    posX: ZONE_X.pack + .22,
+    posY: 2.92,
+    posZ: 2.18,
     targetX: ZONE_X.pack,
-    targetY: 1.04,
-    targetZ: 0.0,
+    targetY: .25,
+    targetZ: 0,
   },
   cook: {
     posX: ZONE_X.stove + 0.16,
@@ -107,6 +107,12 @@ export function getCookTargets(dish: DishProduct) {
   return arrange(dish, false);
 }
 
+export function getPrepTargets(dish: DishProduct): TargetLayout[] {
+  return getCookTargets(dish).map(t => ({
+    ...t, x: ZONE_X.pack + t.x, y: .132, ry: t.ry + .12,
+  }));
+}
+
 export function getPlatedTargets(dish: DishProduct) {
   return arrange(dish, true);
 }
@@ -133,6 +139,15 @@ export class CookingDirector {
   }
 
   private setCookUniform(value: number) {
+    if (this.currentDish?.foodMeshName === 'Seafood_Caviar') {
+      const amount = THREE.MathUtils.smoothstep(value, .31, .8);
+      for (const piece of this.stage.rig.foodPieces) {
+        const roe = piece.getObjectByName('roe')!;
+        roe.visible = amount > 0;
+        roe.scale.setScalar(amount);
+        roe.position.y = (1 - amount) * .34;
+      }
+    }
     for (const h of this.stage.rig.cookUniforms) {
       h.uCook.value = value;
     }
@@ -157,13 +172,6 @@ export class CookingDirector {
     this.stage.resetDragSpring();
     this.stage.clearDynamicGarnishes();
 
-    r.pouchGroup.position.set(ZONE_X.pack, 0, 0);
-    r.pouchGroup.rotation.set(0, 0, 0);
-    r.pouchGroup.scale.set(1, 1, 1);
-    r.pouchTearStrip.position.copy(r.pouchTearRestPos);
-    r.pouchTearStrip.rotation.set(0, 0, 0);
-    r.pouchTearStrip.visible = stageKey === 'pack';
-
     r.potLid.position.set(0.0, 0.02, -1.82);
     r.potLid.rotation.set(0, 0, 0);
     r.steamerLid.position.set(0.0, 0.02, -1.82);
@@ -187,37 +195,17 @@ export class CookingDirector {
     r.skilletButterPool.visible = stageKey === 'cook' && dish.cookMethod === 'skillet';
     r.skilletButterPool.scale.setScalar(1);
 
-    if (stageKey === 'pack') {
-      this.setCookUniform(0);
-      r.foodPieces.forEach((p) => {
-        p.visible = false;
-        p.position.set(ZONE_X.pack, 1.32, 0);
-        p.rotation.set(0, 0, 0);
-        p.scale.setScalar(0.8);
-      });
-    } else if (stageKey === 'cook') {
-      // Step 2 (index 1) shows raw/starting to heat; Step 3 (index 2) shows nearly golden cooked!
-      this.setCookUniform(clampedIdx === 1 ? 0.22 : 0.94);
-      const targets = getCookTargets(dish);
-      r.foodPieces.forEach((p, idx) => {
-        const t = targets[idx] ?? targets[0];
-        p.visible = true;
-        p.position.set(t.x, t.y, t.z);
-        p.rotation.set(t.rx ?? 0, t.ry, t.rz ?? 0);
-        p.scale.setScalar(t.scale);
-      });
-    } else {
-      this.setCookUniform(1.0);
-      const targets = getPlatedTargets(dish);
-      r.foodPieces.forEach((p, idx) => {
-        const t = targets[idx] ?? targets[0];
-        p.visible = true;
-        p.position.set(t.x, t.y, t.z);
-        p.rotation.set(t.rx ?? 0, t.ry, t.rz ?? 0);
-        p.scale.set(t.scale, t.scale, t.scale);
-      });
-      this.stage.placeSurfaceSnappedGarnishes(dish, r.foodPieces);
-    }
+    const targets = stageKey === 'pack' ? getPrepTargets(dish)
+      : stageKey === 'cook' ? getCookTargets(dish) : getPlatedTargets(dish);
+    this.setCookUniform([0, .22, .97, 1][clampedIdx]);
+    r.foodPieces.forEach((piece, i) => {
+      const t = targets[i];
+      piece.visible = true;
+      piece.position.set(t.x, t.y, t.z);
+      piece.rotation.set(t.rx ?? 0, t.ry, t.rz ?? 0);
+      piece.scale.setScalar(t.scale);
+    });
+    if (stageKey === 'plated') this.stage.placeSurfaceSnappedGarnishes(dish, r.foodPieces);
 
     Object.assign(this.stage.camState, CAMERA_VANTAGES[stageKey]);
     const progressVal = clampedIdx === 0 ? 0.08 : clampedIdx === 1 ? 0.36 : clampedIdx === 2 ? 0.68 : 1.0;
@@ -259,13 +247,6 @@ export class CookingDirector {
     this.stage.clearDynamicGarnishes();
     this.setCookUniform(0.0);
 
-    r.pouchGroup.position.set(ZONE_X.pack, 0, 0);
-    r.pouchGroup.rotation.set(0, 0, 0);
-    r.pouchGroup.scale.set(1, 1, 1);
-    r.pouchTearStrip.position.copy(r.pouchTearRestPos);
-    r.pouchTearStrip.rotation.set(0, 0, 0);
-    r.pouchTearStrip.visible = true;
-
     r.potLid.position.set(0.0, 0.02, -1.82);
     r.steamerLid.position.set(0.0, 0.02, -1.82);
     r.steamerLid.rotation.set(0, 0, 0);
@@ -279,15 +260,17 @@ export class CookingDirector {
     r.skilletButterCube.visible = false;
     r.skilletButterPool.visible = false;
 
+    const start = getPrepTargets(dish);
     const cookTargets = getCookTargets(dish);
     const platedTargets = getPlatedTargets(dish);
     const cookProxy = { value: 0 };
 
-    r.foodPieces.forEach((p, idx) => {
-      p.visible = false;
-      p.position.set(ZONE_X.pack + ((idx % 3) - 1) * 0.14, 1.35, ((idx % 2) - 0.5) * 0.12);
-      p.rotation.set(0, idx * 0.7, 0);
-      p.scale.setScalar(0.42);
+    r.foodPieces.forEach((piece, i) => {
+      const t = start[i];
+      piece.visible = true;
+      piece.position.set(t.x, t.y, t.z);
+      piece.rotation.set(0, t.ry, 0);
+      piece.scale.setScalar(t.scale);
     });
 
     // Timeline cues are in scene seconds. The player slows them down for reading.
@@ -306,30 +289,9 @@ export class CookingDirector {
     });
     this.activeTl = tl.timeScale(.74);
 
-    // ------------------------------------------------------------------
-    // STEP 1 (0.0s .. 1.85s): OPEN AUTHENTIC GLOSSY @AINUSHAA.KZ POUCH
-    // ------------------------------------------------------------------
+    // Begin on the actual ingredients and follow the portions to the stove.
     Object.assign(this.stage.camState, CAMERA_VANTAGES.pack);
-
-    // Pause briefly on the vibrant retail pouch so visitor sees the brand & reads Step 1!
-    tl.to(r.pouchGroup.scale, { x: 1.04, y: 0.95, z: 1.04, duration: 0.20, ease: 'power2.in' }, 0.85);
-    tl.to(r.pouchGroup.scale, { x: 0.98, y: 1.03, z: 0.99, duration: 0.24, ease: 'power3.out' }, 1.05);
-
-    tl.to(r.pouchTearStrip.rotation, { z: -2.15, x: 0.36, y: -0.4, duration: 0.45, ease: 'power3.inOut' }, 1.02);
-    tl.to(
-      r.pouchTearStrip.position,
-      { x: r.pouchTearRestPos.x + 1.25, y: r.pouchTearRestPos.y + 0.84, z: r.pouchTearRestPos.z + 0.35, duration: 0.48, ease: 'power2.out' },
-      1.10,
-    );
-    tl.set(r.pouchTearStrip, { visible: false }, 1.60);
-    tl.call(() => !this.seeking && r.burst.emit(new THREE.Vector3(ZONE_X.pack, 1.98, 0.08), 'frost'), undefined, 1.16);
-
-    tl.to(r.pouchGroup.rotation, { z: -0.42, x: 0.08, duration: 0.48, ease: 'power3.out' }, 1.32);
-    tl.to(r.pouchGroup.position, { y: 0.36, x: ZONE_X.pack + 0.35, duration: 0.48, ease: 'power3.out' }, 1.32);
-
-    // ------------------------------------------------------------------
-    // STEP 2 (1.85s .. 3.85s): HEAT COOKWARE & DROP FROZEN PIECES IN!
-    // ------------------------------------------------------------------
+    tl.to(this.stage.camState, { posX: ZONE_X.pack - .13, posZ: 2, duration: 1.64, ease: 'sine.inOut' }, 0);
     if (dish.cookMethod === 'hearth') {
       tl.to(r.hearthUniforms.uHeat, { value: 0.95, duration: 0.85, ease: 'power2.out' }, 1.65);
     } else if (dish.cookMethod !== 'board') {
@@ -345,16 +307,16 @@ export class CookingDirector {
       tl.fromTo(r.skilletButterPool.scale, { x: 0.12, y: 0.12, z: 1 }, { x: 1, y: 1, z: 1, duration: 0.65, ease: 'expo.out' }, 2.00);
     }
 
-    tl.to(this.stage.camState, { ...CAMERA_VANTAGES.cook, duration: 1.45, ease: 'expo.out' }, 1.72);
+    tl.to(this.stage.camState, { ...CAMERA_VANTAGES.cook, duration: 1.02, ease: 'power2.inOut' }, 1.62);
 
-    const launchBase = 1.56;
-    const totalStagger = Math.min(0.46, r.foodPieces.length * 0.055);
+    const launchBase = 1.63;
+    const totalStagger = Math.min(.16, r.foodPieces.length * .019);
     r.foodPieces.forEach((piece, idx) => {
       const target = cookTargets[idx] ?? cookTargets[0];
       const delay = launchBase + (r.foodPieces.length > 1 ? (idx / (r.foodPieces.length - 1)) * totalStagger : 0);
-      const flightDur = 0.82;
-      const startPos = new THREE.Vector3(ZONE_X.pack + 0.55, 2.05, ((idx % 3) - 1) * 0.14);
-      const apexY = 3.25 + (idx % 3) * 0.22;
+      const flightDur = .92;
+      const startPos = start[idx];
+      const apexY = Math.max(.83, target.y + .46) + (idx % 3) * .075;
       const arcProxy = { t: 0 };
 
       tl.set(piece, { visible: true }, delay);
@@ -368,17 +330,17 @@ export class CookingDirector {
           onUpdate: () => {
             const t = arcProxy.t;
             const inv = 1 - t;
-            const midX = (startPos.x + target.x) * 0.52;
-            const midZ = (startPos.z + target.z) * 0.5 + (idx % 2 === 0 ? 0.22 : -0.22);
+            const midX = (startPos.x + target.x) * .5;
+            const midZ = (startPos.z + target.z) * .5;
             piece.position.set(
               inv * inv * startPos.x + 2 * inv * t * midX + t * t * target.x,
               inv * inv * startPos.y + 2 * inv * t * apexY + t * t * target.y,
               inv * inv * startPos.z + 2 * inv * t * midZ + t * t * target.z,
             );
             piece.rotation.set(
-              (1 - t) * (idx + 1) * 1.1,
-              target.ry + (1 - t) * 1.8,
-              (1 - t) * (idx % 2 === 0 ? 0.8 : -0.8),
+              .24 * Math.sin(t * Math.PI),
+              startPos.ry * inv + target.ry * t,
+              .16 * Math.sin(t * Math.PI),
             );
           },
         },
@@ -398,8 +360,6 @@ export class CookingDirector {
       }
     });
 
-    tl.to(r.pouchGroup.rotation, { z: 0, x: 0, duration: 0.55, ease: 'expo.out' }, 2.45);
-    tl.to(r.pouchGroup.position, { y: 0, x: ZONE_X.pack, duration: 0.55, ease: 'expo.out' }, 2.45);
 
     // ------------------------------------------------------------------
     // STEP 3 (3.85s .. 6.65s): VISIBLE RAW -> GOLDEN COOKED TRANSFORMATION!
@@ -473,16 +433,16 @@ export class CookingDirector {
     tl.to(r.hearthUniforms.uHeat, { value: 0.12, duration: 0.6 }, 6.50);
     tl.to(r.stoveSteam, { intensity: 0.14, duration: 0.7 }, 6.55);
 
-    tl.to(this.stage.camState, { ...CAMERA_VANTAGES.plated, duration: 1.32, ease: 'expo.out' }, 6.65);
+    tl.to(this.stage.camState, { ...CAMERA_VANTAGES.plated, duration: .96, ease: 'power2.inOut' }, 6.68);
 
     const plateBase = 6.72;
-    const plateStagger = Math.min(0.42, r.foodPieces.length * 0.048);
+    const plateStagger = Math.min(.15, r.foodPieces.length * .019);
     r.foodPieces.forEach((piece, idx) => {
       const src = cookTargets[idx] ?? cookTargets[0];
       const dst = platedTargets[idx] ?? platedTargets[0];
       const delay = plateBase + (r.foodPieces.length > 1 ? (idx / (r.foodPieces.length - 1)) * plateStagger : 0);
-      const dur = 0.75;
-      const apexY = Math.max(src.y, dst.y) + 1.40 + (idx % 3) * 0.14;
+      const dur = .81;
+      const apexY = Math.max(src.y, dst.y) + .51 + (idx % 3) * .05;
       const arcProxy = { t: 0 };
 
       tl.to(
@@ -501,7 +461,7 @@ export class CookingDirector {
               inv * inv * src.y + 2 * inv * t * apexY + t * t * dst.y,
               inv * inv * src.z + 2 * inv * t * midZ + t * t * dst.z,
             );
-            piece.rotation.set(dst.rx ?? 0, dst.ry + (1 - t) * 1.0, dst.rz ?? 0);
+            piece.rotation.set(dst.rx ?? 0, src.ry * inv + dst.ry * t, dst.rz ?? 0);
           },
         },
         delay,

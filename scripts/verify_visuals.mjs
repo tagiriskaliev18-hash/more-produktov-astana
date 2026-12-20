@@ -32,6 +32,7 @@ async function run() {
     console.log('[SHOT] 01_desktop_hero.png');
 
     assert.equal(await page.locator('.product').count(), 8);
+    assert.equal(await page.locator('.product .cook-button').count(), 8);
     assert.equal(await page.evaluate(() => performance.getEntriesByType('resource').some(r => r.name.endsWith('.glb'))), false);
     await page.locator('.hero a[href="#menu"]').click();
     await page.waitForFunction(() => Math.abs(document.querySelector('#menu').getBoundingClientRect().top - document.querySelector('header').offsetHeight) < 2);
@@ -42,6 +43,12 @@ async function run() {
     await page.locator('.filters').getByRole('button', {name: 'Икра'}).click();
     assert.equal(await page.locator('.product').count(), 1);
     const name = await page.locator('.product h3').innerText();
+    await page.locator('.product .cook-button').click();
+    await page.waitForFunction(() => window.__ainusha3d?.ready);
+    assert.equal(await page.locator('.theater-title-pill strong').innerText(), name);
+    await page.locator('.theater-step-pill').nth(2).click();
+    assert.equal(await page.locator('.theater-step-pill[aria-current]').innerText(), '3');
+    await page.locator('.theater-close').click();
     await page.locator('.product h3 button').click();
     await page.locator('.detail-buy button').click();
     await page.locator('.detail-copy > button.primary').click();
@@ -71,7 +78,7 @@ async function run() {
     }
     await dCtx.close();
 
-    const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true });
+    const mCtx = await browser.newContext({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, reducedMotion: 'no-preference' });
     const mPage = await mCtx.newPage();
     mPage.on('pageerror', (e) => errors.push(`mobile:pageerror:${e.message}`));
     await mPage.goto(url, { waitUntil: 'domcontentloaded' });
@@ -82,6 +89,25 @@ async function run() {
     console.log(`[SHOT] 10_iphone_hero.png | overflowX=${overflowX}`);
 
     assert.equal(overflowX, false);
+    const cook = mPage.locator('.hero-feature .cook-button');
+    const rect = await cook.boundingBox();
+    assert.ok(rect && rect.y >= 0 && rect.y + rect.height <= mPage.viewportSize().height);
+    await cook.tap();
+    await mPage.waitForFunction(() => window.__ainusha3d?.ready);
+    await mPage.locator('.theater-play').tap();
+    assert.equal(await mPage.locator('.theater-play').innerText(), 'Продолжить');
+    await mPage.locator('.theater-step-pill').first().tap();
+    await mPage.screenshot({ path: path.join(SHOTS, 'ingredients.png') });
+    for (let step = 2; step <= 4; step++) {
+      await mPage.locator('.theater-navigation button:last-child').tap();
+      assert.equal(await mPage.locator('.theater-step-pill[aria-current]').innerText(), String(step));
+    }
+    await mPage.locator('.theater-product').tap();
+    await mPage.locator('.detail .cook-button').tap();
+    await mPage.waitForFunction(() => window.__ainusha3d?.ready);
+    await mPage.locator('.theater-close').tap();
+    assert.ok(await mPage.locator('.detail[open]').isVisible());
+    await mPage.locator('.detail .dismiss').tap();
     await mPage.locator('.feature').click();
     await mPage.locator('.detail .text-link').click();
     await mPage.locator('#recipes').waitFor();

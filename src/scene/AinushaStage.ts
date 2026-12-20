@@ -1,11 +1,10 @@
-import { dressPlate, garnishMaps } from './Plating';
+import { dressPlate, garnishMaps, prepCounter } from './Plating';
 import { FoodSurfaces, planarUV } from './FoodSurfaces';
 import { buildPortions } from './Seafood';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DISHES, type DishId, type DishProduct } from '../data/products';
+import { DISHES, type DishProduct } from '../data/products';
 import {
-  createAinushaPouchTexture,
   createContactShadowTexture,
   createSunlitMarbleTexture,
   createSunlitWallTexture,
@@ -19,29 +18,8 @@ import {
   type CookUniformHandle,
 } from './shaders';
 
-// Global in-memory GLB ArrayBuffer + Photo cache -> 10x faster modal launch!
+// Reuse the binary models when a visitor switches recipes.
 const glbBufferCache = new Map<string, Promise<ArrayBuffer>>();
-const globalPhotoCache = new Map<DishId, HTMLImageElement>();
-let globalBrandLogo: HTMLImageElement | null = null;
-let brandLogoPromise: Promise<HTMLImageElement | null> | null = null;
-
-function preloadBrandLogo(): Promise<HTMLImageElement | null> {
-  if (globalBrandLogo) return Promise.resolve(globalBrandLogo);
-  if (brandLogoPromise) return brandLogoPromise;
-  const base = import.meta.env.BASE_URL || './';
-  brandLogoPromise = new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      globalBrandLogo = img;
-      resolve(img);
-    };
-    img.onerror = () => resolve(null);
-    img.src = `${base}images/logo.png`;
-  });
-  return brandLogoPromise;
-}
-
 function fetchGlbBuffer(url: string): Promise<ArrayBuffer> {
   let p = glbBufferCache.get(url);
   if (!p) {
@@ -53,23 +31,6 @@ function fetchGlbBuffer(url: string): Promise<ArrayBuffer> {
     p.catch(() => glbBufferCache.delete(url));
   }
   return p;
-}
-
-function preloadDishPhoto(dish: DishProduct): Promise<HTMLImageElement | undefined> {
-  const cached = globalPhotoCache.get(dish.id);
-  if (cached) return Promise.resolve(cached);
-  const base = import.meta.env.BASE_URL || './';
-  const src = dish.image.startsWith('/') ? `${base}${dish.image.slice(1)}` : dish.image;
-  return new Promise((resolve) => {
-    const img = new Image();
-    img.crossOrigin = 'anonymous';
-    img.onload = () => {
-      globalPhotoCache.set(dish.id, img);
-      resolve(img);
-    };
-    img.onerror = () => resolve(undefined);
-    img.src = src;
-  });
 }
 
 export const ZONE_X = {
@@ -88,11 +49,6 @@ export interface StageCameraState {
 }
 
 export interface DishAssetsRig {
-  pouchGroup: THREE.Group;
-  pouchTearStrip: THREE.Object3D;
-  pouchLabelMesh: THREE.Mesh;
-  pouchTearRestPos: THREE.Vector3;
-
   stoveGroup: THREE.Group;
   potBody: THREE.Object3D;
   potLid: THREE.Object3D;
@@ -149,8 +105,6 @@ export class AinushaStage {
 
   private readonly surfaces = new FoodSurfaces();
   private readonly contacts: THREE.Mesh[] = [];
-  private readonly photoCache = new Map<DishId, HTMLImageElement>();
-  private readonly labelTextures = new Map<DishId, THREE.CanvasTexture>();
   private readonly foodContainer = new THREE.Group();
   private readonly disposables: Array<{ dispose: () => void }> = [];
 
@@ -233,7 +187,7 @@ export class AinushaStage {
   }
 
   rotate(dx: number, dy: number) {
-    const limit = this.camState.targetX < -3 ? .85 : Math.PI * 2;
+    const limit = Math.PI * 2;
     this.dragTargetX = THREE.MathUtils.clamp(this.dragTargetX + dx, -limit, limit);
     this.dragTargetY = THREE.MathUtils.clamp(this.dragTargetY + dy, -1.55, 1.5);
     this.needsFrame = true;
@@ -368,8 +322,7 @@ export class AinushaStage {
     const marble = createSunlitMarbleTexture();
     const oak = this.surfaces.texture('walnut');
     const wallTex = createSunlitWallTexture();
-    const contactTex = createContactShadowTexture();
-    this.disposables.push(marble.map, marble.bumpMap, wallTex, contactTex);
+    this.disposables.push(marble.map, marble.bumpMap, wallTex);
 
     // Zone 1 + Zone 2: Bright Sunlit Travertine Marble Countertop
     const counter = new THREE.Mesh(
@@ -490,14 +443,6 @@ export class AinushaStage {
     hobTrim.position.set(ZONE_X.stove, 0.008, 0.0);
     this.scene.add(hobTrim);
 
-    // Baked soft radial contact shadow under the retail pouch (grounds it solidly on sunlit marble!)
-    const pouchShadow = new THREE.Mesh(
-      new THREE.PlaneGeometry(2.35, 1.35),
-      new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false, opacity: 0.65 }),
-    );
-    pouchShadow.rotation.x = -Math.PI / 2;
-    pouchShadow.position.set(ZONE_X.pack, 0.003, 0.0);
-    this.scene.add(pouchShadow);
   }
 
   async loadAssets(initialDish: DishProduct = DISHES[0]): Promise<void> {
@@ -508,15 +453,12 @@ export class AinushaStage {
       return loader.parseAsync(buf.slice(0), `${base}models/`);
     };
 
-    const [packGltf, foodsGltf, cookwareGltf, tablewareGltf, activeImg] = await Promise.all([
-      parseCached('ainusha_pack.glb'),
+    const [foodsGltf, cookwareGltf, tablewareGltf] = await Promise.all([
       ['Seafood_WholeFish', 'Seafood_Capelin'].includes(initialDish.foodMeshName) ? parseCached('seafood_foods.glb') : null,
       parseCached('ainusha_cookware.glb'),
       parseCached('ainusha_tableware.glb'),
-      preloadDishPhoto(initialDish),
     ]);
     if (this.disposed) return;
-    if (activeImg) this.photoCache.set(initialDish.id, activeImg);
 
     const enableShadows = (root: THREE.Object3D) => {
       root.traverse((obj) => {
@@ -527,21 +469,12 @@ export class AinushaStage {
       });
     };
 
-    // 1. Authentic Glossy Retail Foil Pouch (Zone 1)
-    const pouchGroup = new THREE.Group();
-    pouchGroup.position.set(ZONE_X.pack, 0.0, 0.0);
-    pouchGroup.add(packGltf.scene);
-    enableShadows(pouchGroup);
-
-    const pouchTearStrip = packGltf.scene.getObjectByName('Pouch_TearStrip') ?? new THREE.Object3D();
-    const pouchLabelMesh = (packGltf.scene.getObjectByName('Pouch_LabelFront') as THREE.Mesh) ?? new THREE.Mesh();
-    const pouchTearRestPos = pouchTearStrip.position.clone();
-    this.scene.add(pouchGroup);
-
-
     const fish = foodsGltf?.scene.getObjectByName('Seafood_WholeFish');
     const portions = buildPortions(initialDish, this.surfaces, fish);
     garnishMaps(initialDish.foodMeshName, this.surfaces);
+    const counter = prepCounter(initialDish, this.surfaces, portions);
+    counter.position.x = ZONE_X.pack;
+    this.scene.add(counter);
     this.foodContainer.add(...portions);
     enableShadows(this.foodContainer);
 
@@ -719,7 +652,11 @@ export class AinushaStage {
     const shadow = new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false });
     for (const piece of portions) {
       const size = new THREE.Box3().setFromObject(piece, true).getSize(new THREE.Vector3());
-      const contact = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.46, size.z * 1.42), shadow);
+      const contact = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.34, size.z * 1.33), shadow);
+      if (initialDish.foodMeshName === 'Seafood_WholeFish') {
+        contact.material = shadow.clone();
+        contact.material.opacity = .55;
+      }
       contact.rotation.x = -Math.PI / 2;
       this.contacts.push(contact);
       this.scene.add(contact);
@@ -799,10 +736,6 @@ export class AinushaStage {
     this.scene.add(burst.mesh);
 
     this.rig = {
-      pouchGroup,
-      pouchTearStrip,
-      pouchLabelMesh,
-      pouchTearRestPos,
       stoveGroup,
       potBody,
       potLid,
@@ -838,45 +771,7 @@ export class AinushaStage {
 
     await this.surfaces.ready();
     if (this.disposed) return;
-    if (document.fonts && document.fonts.ready) {
-      await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 250))]);
-    }
     this.equipDish(initialDish);
-  }
-
-  private ensureDishAssets(dish: DishProduct) {
-    if (!this.labelTextures.has(dish.id)) {
-      const img = this.photoCache.get(dish.id) ?? globalPhotoCache.get(dish.id);
-      this.labelTextures.set(dish.id, createAinushaPouchTexture(dish, img, globalBrandLogo));
-      if (!img || !globalBrandLogo) {
-        void Promise.all([
-          img ? Promise.resolve(img) : preloadDishPhoto(dish),
-          globalBrandLogo ? Promise.resolve(globalBrandLogo) : preloadBrandLogo(),
-        ]).then(([loadedImg, loadedLogo]) => {
-          if (this.disposed) return;
-          if (loadedImg) this.photoCache.set(dish.id, loadedImg);
-          const resolvedImg = loadedImg ?? this.photoCache.get(dish.id) ?? globalPhotoCache.get(dish.id);
-          if (loadedImg || loadedLogo) {
-            const old = this.labelTextures.get(dish.id);
-            if (old) old.dispose();
-            this.labelTextures.set(dish.id, createAinushaPouchTexture(dish, resolvedImg, loadedLogo));
-            if (this.currentDish.id === dish.id) this.applyDishLabel(dish.id);
-          }
-        });
-      }
-    }
-  }
-
-  private applyDishLabel(id: DishId) {
-    const tex = this.labelTextures.get(id);
-    if (!tex || !this.rig) return;
-    const mat = this.rig.pouchLabelMesh.material as THREE.MeshStandardMaterial;
-    this.needsFrame = true;
-    mat.map = tex;
-    mat.color.set('#FFFFFF');
-    mat.roughness = 0.24;
-    mat.metalness = 0.04;
-    mat.needsUpdate = true;
   }
 
   clearDynamicGarnishes() {
@@ -896,27 +791,7 @@ export class AinushaStage {
 
   equipDish(dish: DishProduct) {
     this.currentDish = dish;
-    this.ensureDishAssets(dish);
-    this.applyDishLabel(dish.id);
     this.clearDynamicGarnishes();
-
-    // Match glossy retail foil pouch body & tear strip to the dish's authentic @ainushaa.kz color!
-    this.rig.pouchGroup.traverse((o) => {
-      if ((o as THREE.Mesh).isMesh) {
-        const m = (o as THREE.Mesh).material;
-        const arr = Array.isArray(m) ? m : [m];
-        arr.forEach((mat) => {
-          const std = mat as THREE.MeshStandardMaterial;
-          if (std.name?.includes('Mat_FoilBody') || std.name?.includes('Mat_KraftPaper')) {
-            std.color.set(dish.pouchColorHex);
-            std.roughness = 0.25;
-            std.metalness = 0.08;
-            std.needsUpdate = true;
-          }
-        });
-      }
-    });
-
     const r = this.rig;
     r.potBody.visible = dish.cookMethod === 'boil';
     r.potLid.visible = dish.cookMethod === 'boil';
@@ -1006,8 +881,9 @@ export class AinushaStage {
       const piece = this.rig.foodPieces[i];
       const serving = piece.position.x > ZONE_X.table - 1.4;
       const onStove = Math.abs(piece.position.x) < 1.31;
+      const onBoard = Math.abs(piece.position.x - ZONE_X.pack) < 1.31;
       const support = serving ? .18 : this.currentDish.cookMethod === 'hearth' ? .36 : .28;
-      shadow.visible = piece.visible && (serving || onStove) && piece.position.y <= support + .02;
+      shadow.visible = piece.visible && ((onBoard && piece.position.y < .14) || ((serving || onStove) && piece.position.y <= support + .02));
       if (piece.visible && serving && this.rig.plateBowl.visible) shadow.visible = piece.position.y < .315;
       if (!shadow.visible) continue;
       shadow.position.copy(piece.position);
@@ -1086,7 +962,6 @@ export class AinushaStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
-    this.labelTextures.forEach((t) => t.dispose());
     this.rig?.stoveSteam.dispose();
     this.rig?.tableSteam.dispose();
     this.rig?.teaSteam.dispose();

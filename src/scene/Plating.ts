@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { DishProduct } from '../data/products';
-import { FoodSurfaces, solid } from './FoodSurfaces';
+import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
+import { FoodSurfaces, planarUV, solid } from './FoodSurfaces';
 
 const { sin, cos, PI } = Math;
 
@@ -110,11 +111,14 @@ export function dressPlate(
       const y = height(px, pz, [plate]) ?? .1;
       slice.position.set(px, y + .03 + .049 * i, pz);
       slice.rotation.set(.04 + i * .095, .8 * i, -.03 - .065 * i);
-      if (dish.plateMeshName === 'Plate_Bowl') slice.rotation.x = .55;
+      if (dish.plateMeshName === 'Plate_Bowl') {
+        slice.position.set(.11 + .125 * i, .30 + i * .049, -.674);
+        slice.rotation.x = .57;
+      }
       garnish.add(slice);
     }
     const sprig = herb.clone();
-    sprig.position.set(x - .065, fruit.position.y + .039, z + .015);
+    sprig.position.set(fruit.position.x - .065, fruit.position.y + .039, fruit.position.z + .015);
     sprig.rotation.y = -.76;
     garnish.add(sprig);
   }
@@ -163,4 +167,64 @@ export function dressPlate(
   greens.count = count;
   greens.castShadow = greens.receiveShadow = true;
   garnish.add(greens);
+}
+
+// At the start, present the food itself on a cutting board. The same
+// meshes travel to the pan, so a portion keeps its size and grain.
+export function prepCounter(dish: DishProduct, surfaces: FoodSurfaces, portions: THREE.Object3D[]) {
+  const group = new THREE.Group();
+  const boardShape = new RoundedBoxGeometry(2.54, .13, 2.03, 4, .054);
+  planarUV(boardShape, 2.54);
+  const board = solid(boardShape, surfaces.material('walnut', {roughness: .58, bump: .006}));
+  board.position.y = .065;
+  group.add(board);
+  const kind = dish.foodMeshName;
+  const caviar = kind === 'Seafood_Caviar';
+  if (caviar) {
+    const bowl = dip(surfaces);
+    const eggs = portions[0].getObjectByName('roe')!.clone();
+    eggs.position.y = -.046;
+    bowl.add(eggs);
+    bowl.position.set(.73, .132, .53);
+    group.add(bowl);
+  } else if (kind === 'Seafood_Gyoza') {
+    const sauce = dip(surfaces);
+    sauce.position.y = .132;
+    group.add(sauce);
+  } else if (kind !== 'Seafood_Herring' && kind !== 'Seafood_Cake' && kind !== 'Seafood_Cocktail') {
+    const citrus = lemon(surfaces);
+    citrus.scale.set(1, 1.9, 1);
+    citrus.position.set(-.912, .179, -.68);
+    group.add(citrus);
+    const slice = citrus.clone();
+    slice.scale.y = .86;
+    slice.position.set(-.765, .231, -.636);
+    slice.rotation.z = -.16;
+    group.add(slice);
+  }
+  if (kind !== 'Seafood_Gyoza') {
+    const plant = dill();
+    for (let i = 0; i < 3; i++) {
+      const sprig = plant.clone();
+      sprig.position.set(.839 + .06 * i, .142 + i * .009, -.75);
+      sprig.rotation.y = -.38 - .53 * i;
+      sprig.scale.setScalar(1.24);
+      group.add(sprig);
+    }
+  }
+  const pepper = new THREE.InstancedMesh(
+    new THREE.IcosahedronGeometry(.019, 1), new THREE.MeshStandardMaterial({roughness:.78}), 15,
+  );
+  const pose = new THREE.Object3D();
+  for (let i = 0; i < pepper.count; i++) {
+    const r = .066 + .138 * (i % 5) / 5;
+    pose.position.set(-.873 + r * cos(i * 2.4), .149, .718 + r * sin(i * 2.4));
+    pose.scale.setScalar(.8 + .2 * sin(i * 7));
+    pose.updateMatrix();
+    pepper.setMatrixAt(i, pose.matrix);
+    pepper.setColorAt(i, new THREE.Color(i % 4 ? '#3e2822' : '#b93927'));
+  }
+  pepper.castShadow = true;
+  group.add(pepper);
+  return group;
 }

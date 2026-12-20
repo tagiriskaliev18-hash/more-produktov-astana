@@ -15,7 +15,7 @@ function fillet(kind: string, i: number, surfaces: FoodSurfaces) {
   const cube = kind === 'Seafood_WhiteFillet';
   const [length, width, height] = herring ? [.56, .27, .14] : cube ? [.44, .38, .29]
     : perch ? [.54, .39, .27] : steak ? [.83, .44, .28] : [.90, .335, .218];
-  const material = herring ? surfaces.material('cod', { crust: 'skin', raw: 'cod', color: '#ecd6c5', roughness: .23 })
+  const material = herring ? surfaces.material('cod', { crust: 'skin', raw: 'skin', color: '#ecd6c5', roughness: .23 })
     : perch ? surfaces.material('cod', { raw: 'skin', crust: 'toasted', roughness: .39 })
     : cube ? surfaces.material('cod', { raw: 'dough', crust: 'toasted' })
     : surfaces.material('flakes', { raw: 'salmon', crust: 'caramel', roughness: .32, bump: .006 });
@@ -82,6 +82,7 @@ function canape(i: number, surfaces: FoodSurfaces, keta: boolean) {
     roe.setMatrixAt(n, egg.matrix);
     roe.setColorAt(n, new THREE.Color(keta ? '#eb4810' : '#e83308').multiplyScalar(.84 + .26 * sin(n * 5)));
   }
+  roe.name = 'roe';
   roe.castShadow = roe.receiveShadow = true;
   base.add(roe);
   return base;
@@ -112,27 +113,27 @@ function prawn(i: number, surfaces: FoodSurfaces) {
   const group = new THREE.Group();
   const angle = 4.76 + .31 * sin(i * 5);
   const radius = .15 + .01 * cos(2 * i);
-  const flesh = surfaces.material('prawn', {raw: 'dough', rawTint: '#a7afac', roughness: .25, bump: .003});
+  const flesh = surfaces.material('prawn', {raw: 'prawn', rawTint: '#b3d9f2', roughness: .25, bump: .003});
   const body = sweep(64, 22, (s, t) => {
     const a = s * angle - 1.82;
     const v = (t - .25) * tau;
     const constriction = .13 * pow(.5 + .5 * cos(s * tau * 6 + .7 * sin(v)), 5);
     const end = Math.sqrt(Math.max(0, 1 - Math.pow(2 * s - 1, 14)));
-    const thickness = (.109 - .067 * s ** 1.65) * (1 - constriction) * end;
+    const thickness = (.106 - .060 * s ** 1.65) * (1 - constriction) * end;
     const r = radius + thickness * cos(v) + .014 * sin(2 * a + i * 3) * (1 - s);
     return [r * sin(a), .089 - .034 * s + thickness * .88 * sin(v), r * cos(a), 1.49 * s, t + .12 * i];
   });
   group.add(solid(body, flesh));
-  const tail = surfaces.material('prawn', { color: '#e86d45', roughness: .29 });
+  const tail = surfaces.material('prawn', { color: '#eb936b', roughness: .29 });
   for (const side of [-1, 0, 1]) {
     const blade = sweep(12, 8, (s, t) => {
       const a = t * tau;
       const w = pow(sin(s * PI), .65);
-      return [.111 * s, .018 * w * sin(a) + .016 * s ** 2, .029 * w * cos(a) + side * .038 * s, s, t];
+      return [.124 * s, .018 * w * sin(a) + .020 * s ** 2, .028 * w * cos(a) + side * .035 * s, s, t];
     });
     const fin = solid(blade, tail);
-    fin.position.set(.97 * radius * sin(angle - 1.97), .05, .97 * radius * cos(angle - 1.97));
-    fin.rotation.y = angle - 1.85;
+    fin.position.set(.97 * radius * sin(angle - 2.11), .05, .97 * radius * cos(angle - 2.11));
+    fin.rotation.y = angle - 1.96;
     group.add(fin);
   }
   return group;
@@ -227,7 +228,7 @@ function wholeFish(fish: THREE.Object3D, surfaces: FoodSurfaces, small: boolean)
           vec3 crust = texture2D(toast, localPosition.zy * vec2(1.7, 2.3)).rgb;
           float meat = 1.0 - smoothstep(.43, .69, abs(localPosition.z));
           float grill = smoothstep(.74, 1., cos(37. * localPosition.z - localPosition.y * 9. + crust.g * 2.)) * meat;
-          vec3 cooked = mix(diffuseColor.rgb * vec3(1., .77, .46), crust, .43 * meat);
+          vec3 cooked = mix(diffuseColor.rgb * vec3(1., .76, .39), crust, .68 * meat);
           diffuseColor.rgb = mix(diffuseColor.rgb, cooked * (1. - .58 * grill), uCook);
         `);
     };

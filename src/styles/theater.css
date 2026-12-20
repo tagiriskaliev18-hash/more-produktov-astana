@@ -174,7 +174,7 @@
   .theater-frame { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) min(49dvh, 410px); }
   .theater-panel { gap: 12px; padding: 18px 20px max(14px, env(safe-area-inset-bottom)); }
   .theater-title-pill strong { font-size: clamp(22px, 5.7vw, 30px); margin-top: 0; }
-  .theater-title-pill > span { display: none; }
+  .theater-title-pill > span { font-size: 12px; margin-bottom: 6px; }
   .theater-steps-bar { gap: 6px; }
   .theater-step-pill { min-height: 40px; font-size: 14px; }
   .theater-caption-head { font-size: 12px; }
@@ -199,12 +199,23 @@
   .theater-frame { grid-template-rows: minmax(0, 1fr) min(53dvh, 364px); }
   .theater-panel { padding: 13px 15px max(12px, env(safe-area-inset-bottom)); gap: 9px; }
   .theater-title-pill strong { font-size: 20px; }
+  .theater-title-pill > span { display: none; }
+  .theater-navigation { grid-template-columns: .76fr 1.24fr; }
+  .theater-navigation .button { gap: 6px; padding-inline: 8px; font-size: 13px; }
   .theater-recipe-caption h3 { font-size: 15px; margin: 4px 0; }
   .theater-recipe-caption p { font-size: 13px; }
   .theater-navigation .button { min-height: 40px; }
   .theater-order { padding-top: 8px; }
   .theater-hint { padding: 0 9px; font-size: 11px; }
   .theater-product svg { display: none; }
+}
+
+@media (orientation: portrait) and (max-height: 645px) {
+  .theater-frame { grid-template-rows: minmax(0, 1fr) min(59dvh, 352px); }
+  .theater-panel { padding: 10px 14px; gap: 7px; }
+  .theater-title-pill strong { font-size: 19px; }
+  .theater-step-pill { min-height: 36px; }
+  .theater-order { padding-top: 6px; }
 }
 
 @media (orientation: landscape) and (max-height: 550px) {
@@ -216,4 +227,16 @@
   .theater-hint { display: none; }
   .theater-recipe-toggle { margin-right: auto; }
   .theater-order { flex-wrap: wrap; padding-top: 9px; }
+  .theater-navigation { grid-template-columns: .7fr 1.3fr; gap: 7px; }
+  .theater-navigation .button { min-height: 40px; font-size: 13px; gap: 4px; padding-inline: 7px; }
+  .theater-navigation svg { width: 14px; }
+}
+
+@media (orientation: landscape) and (max-height: 390px) {
+  .theater-panel { padding: 12px; gap: 7px; }
+  .theater-step-pill { min-height: 36px; }
+  .theater-title-pill strong { font-size: 19px; }
+  .theater-caption-head { font-size: 12px; }
+  .theater-recipe-caption h3 { font-size: 15px; margin: 5px 0; }
+  .theater-recipe-caption p { font-size: 13px; line-height: 1.45; }
 }

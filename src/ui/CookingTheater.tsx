@@ -34,6 +34,19 @@ declare global {
 const stepOf = (stage: StageKey | null) => stage === 'plated' ? 3 : stage === 'cook' ? 2 : 0;
 type Mode = 'loading' | 'playing' | 'paused' | 'manual' | 'ended' | 'failed';
 
+function stepAction(dish: DishProduct, index: number) {
+  if (index === 2) return 'Подать блюдо';
+  switch (dish.cookMethod) {
+    case 'skillet': return index === 0 ? 'На сковороду' : dish.foodMeshName === 'Seafood_Mussel' ? 'Прогреть' : 'Обжарить';
+    case 'hearth': return index === 0 ? 'На противень' : 'Запечь';
+    case 'kazan': return index === 0 ? 'В сотейник' : 'Потушить';
+    case 'board':
+      if (dish.foodMeshName === 'Seafood_Caviar') return index === 0 ? 'К тостам' : 'Добавить икру';
+      return index === 0 ? 'Выложить' : 'Приправить';
+    default: return 'Далее';
+  }
+}
+
 export function CookingTheater({
   dish, initialStage, reducedMotion, onClose, onFindShop, onProduct, onTextRecipe,
 }: CookingTheaterProps) {
@@ -272,8 +285,8 @@ export function CookingTheater({
                   <button className="button outline" disabled={index === 0} onClick={() => selectStep(index - 1)}>
                     <ArrowLeft size={17}/>Назад
                   </button>
-                  <button className="button primary" onClick={() => last ? replay() : selectStep(index + 1)}>
-                    {last ? <>Заново <RotateCcw size={17}/></> : <>Далее <ArrowRight size={17}/></>}
+                  <button className="button primary" onClick={() => last ? toggleRecipe() : selectStep(index + 1)}>
+                    {last ? <><BookOpen size={17}/>Весь рецепт</> : <>{stepAction(dish, index)} <ArrowRight size={17}/></>}
                   </button>
                 </div>
               </>
