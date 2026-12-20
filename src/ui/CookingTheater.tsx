@@ -1,13 +1,11 @@
 import '../styles/theater.css';
-import React, { useEffect, useRef, useState } from 'react';
-import { BookOpen, ChefHat, Flame, MapPin, MessageCircle, RotateCcw, X } from 'lucide-react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
-  buildWhatsAppInquiryUrl,
-  formatTenge,
-  SHOP_INFO,
-  type DishProduct,
-  type StageKey,
-} from '../data/products';
+  ArrowLeft, ArrowRight, BookOpen, ChefHat, Clock3, MapPin, Pause, Play,
+  Rotate3D, RotateCcw, ShoppingBag, X, ZoomIn, ZoomOut,
+} from 'lucide-react';
+import { buildWhatsAppInquiryUrl, type DishProduct, type StageKey } from '../data/products';
+import { Price, WhatsApp } from './Shopping';
 import { AinushaStage } from '../scene/AinushaStage';
 import { CookingDirector } from '../scene/CookingDirector';
 
@@ -16,7 +14,9 @@ interface CookingTheaterProps {
   initialStage: StageKey | null;
   reducedMotion: boolean;
   onClose: () => void;
+  onProduct: () => void;
   onFindShop: () => void;
+  onTextRecipe: () => void;
 }
 
 declare global {
@@ -31,368 +31,267 @@ declare global {
   }
 }
 
-/**
- * Automatic Recipe-Driven 3D Cooking Cinema Modal.
- * Plays all 4 authentic recipe steps automatically from glossy retail pouch opening -> stove cooking -> table plating,
- * with synchronized step captions, 3D-tracked callout labels, and an expandable full recipe ingredients drawer!
- */
-export const CookingTheater: React.FC<CookingTheaterProps> = ({
-  dish,
-  initialStage,
-  reducedMotion,
-  onClose,
-  onFindShop,
-}) => {
-  const modalRef = useRef<HTMLDialogElement>(null);
-  const [failed, setFailed] = useState(false);
-  const hostRef = useRef<HTMLDivElement | null>(null);
-  const calloutRef = useRef<HTMLDivElement | null>(null);
-  const dotRef = useRef<HTMLDivElement | null>(null);
-  const lineRef = useRef<SVGLineElement | null>(null);
-  const directorRef = useRef<CookingDirector | null>(null);
-  const activeStepRef = useRef<number>(0);
+const stepOf = (stage: StageKey | null) => stage === 'plated' ? 3 : stage === 'cook' ? 2 : 0;
+type Mode = 'loading' | 'playing' | 'paused' | 'manual' | 'ended' | 'failed';
 
-  const initialIdx = initialStage === 'plated' ? 3 : initialStage === 'cook' ? 2 : 0;
-  const initialProg = initialStage === 'plated' ? 1 : initialStage === 'cook' ? 0.68 : 0.08;
-  const [loading, setLoading] = useState(true);
-  const [progress, setProgress] = useState(initialProg);
-  const [activeStepIdx, setActiveStepIdx] = useState(initialIdx);
-  const [finished, setFinished] = useState(initialStage === 'plated');
-  const [showFullRecipe, setShowFullRecipe] = useState(false);
+export function CookingTheater({
+  dish, initialStage, reducedMotion, onClose, onFindShop, onProduct, onTextRecipe,
+}: CookingTheaterProps) {
+  const modal = useRef<HTMLDialogElement>(null);
+  const host = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const stage = useRef<AinushaStage | null>(null);
+  const director = useRef<CookingDirector | null>(null);
+  const wasPlaying = useRef(false);
+  const [mode, setMode] = useState<Mode>('loading');
+  const [index, setIndex] = useState(stepOf(initialStage));
+  const [progress, setProgress] = useState(0);
+  const [showRecipe, setShowRecipe] = useState(false);
+  const [zoomed, setZoomed] = useState(false);
+  const steps = dish.recipe.steps;
+  const step = steps[index];
+  const last = index === steps.length - 1;
+  const loading = mode === 'loading' || mode === 'failed';
 
-  const currentStep = dish.recipe.steps[activeStepIdx] ?? dish.recipe.steps[0];
+  function selectStep(next: number) {
+    director.current?.jumpToRecipeStep(dish, next);
+    setMode(next === steps.length - 1 ? 'ended' : 'manual');
+    setShowRecipe(false);
+    wasPlaying.current = false;
+  }
 
-  useEffect(() => {
-    activeStepRef.current = activeStepIdx;
-  }, [activeStepIdx]);
+  function replay() {
+    director.current?.playFullCookingFilm(dish);
+    setMode('playing');
+    setShowRecipe(false);
+    wasPlaying.current = false;
+  }
 
-  // A native dialog traps focus and restores it on Escape or close.
-  useEffect(() => {
-    const modal = modalRef.current!;
-    modal.showModal();
-    return () => modal.close();
+  function togglePlayback() {
+    if (mode === 'playing') {
+      director.current?.pause();
+      setMode('paused');
+    } else if (mode === 'ended') {
+      replay();
+    } else {
+      director.current?.resume(dish, index);
+      setMode('playing');
+    }
+  }
+
+  function toggleRecipe() {
+    if (!showRecipe) {
+      wasPlaying.current = mode === 'playing';
+      if (wasPlaying.current) togglePlayback();
+    } else if (wasPlaying.current && mode === 'paused') {
+      togglePlayback();
+    }
+    setShowRecipe(!showRecipe);
+  }
+
+  useLayoutEffect(() => {
+    const dialog = modal.current!;
+    dialog.showModal();
+    return () => dialog.close();
   }, []);
 
-  useEffect(() => {
-    const container = hostRef.current;
-    if (!container) return;
-    let cancelled = false;
+  useLayoutEffect(() => {
+    if (panel.current) panel.current.scrollTop = 0;
+  }, [index, showRecipe]);
 
-    let stage: AinushaStage;
+  useEffect(() => {
+    const container = host.current!;
+    let cancelled = false;
+    let scene: AinushaStage;
     try {
-      stage = new AinushaStage(container);
+      scene = new AinushaStage(container);
     } catch {
-      setFailed(true);
+      setMode('failed');
       return;
     }
-    const director = new CookingDirector(stage, {
-      onStageChange: () => {},
-      onProgress: (p, _text, stepIdx) => {
-        if (!cancelled) {
-          setProgress(p);
-          setActiveStepIdx(stepIdx);
-        }
+    stage.current = scene;
+    const film = new CookingDirector(scene, {
+      onProgress: (p, i) => {
+        setProgress(Math.round(p * 100));
+        setIndex(i);
       },
-      onComplete: () => {
-        if (!cancelled) setFinished(true);
-      },
+      onComplete: () => setMode('ended'),
     });
-    director.reducedMotion = reducedMotion;
-    directorRef.current = director;
+    director.current = film;
 
-    // Zero-re-render 60fps leader-line projection for the active 3D recipe callout badge!
-    stage.setAfterRenderCallback(() => {
-      const box = calloutRef.current;
-      const dot = dotRef.current;
-      const line = lineRef.current;
-      if (!box || !dot || !line || !container) return;
-      const w = container.clientWidth;
-      const h = container.clientHeight;
-      if (w <= 680) {
-        box.style.opacity = '0';
-        dot.style.opacity = '0';
-        line.style.opacity = '0';
-        return;
-      }
-
-      const step = dish.recipe.steps[activeStepRef.current] ?? dish.recipe.steps[0];
-      const pt = stage.getCalloutScreenPosition(step.calloutAnchor);
-      if (!pt.visible) {
-        box.style.opacity = '0';
-        dot.style.opacity = '0';
-        line.style.opacity = '0';
-        return;
-      }
-
-      // Clamp anchor dot cleanly inside viewport and place callout card safely in the right margin
-      // so the callout NEVER overlaps the 3D food model!
-      const ax = Math.max(120, Math.min(w - 290, pt.x));
-      const ay = Math.max(130, Math.min(h - 210, pt.y));
-      const cardX = Math.min(w - 270, Math.max(ax + 72, w * 0.69));
-      const cardY = Math.max(106, Math.min(h - 245, ay - 36));
-
-      dot.style.opacity = '1';
-      dot.style.transform = `translate3d(${ax - 5}px, ${ay - 5}px, 0)`;
-
-      box.style.opacity = '1';
-      box.style.transform = `translate3d(${cardX}px, ${cardY}px, 0)`;
-
-      line.style.opacity = '1';
-      line.setAttribute('x1', String(ax));
-      line.setAttribute('y1', String(ay));
-      line.setAttribute('x2', String(cardX));
-      line.setAttribute('y2', String(cardY + 26));
-    });
-
-    stage
-      .loadAssets(dish)
-      .then(() => {
-        if (cancelled) return;
-        stage.start();
-        setLoading(false);
-
-        if (initialStage) {
-          director.jumpToStage(dish, initialStage);
-          setFinished(initialStage === 'plated');
-        } else {
-          setFinished(false);
-          director.playFullCookingFilm(dish);
-        }
-
-        window.__ainusha3d = {
-          ready: true,
-          jump: (st) => {
-            director.jumpToStage(dish, st);
-            setFinished(st === 'plated');
-          },
-          jumpStep: (idx) => {
-            director.jumpToRecipeStep(dish, idx);
-            setFinished(idx === 3);
-          },
-          replay: () => {
-            setFinished(false);
-            director.playFullCookingFilm(dish, true);
-          },
-          renderer: stage.renderer,
-        };
-      })
-      .catch((err) => {
-        if (cancelled) return;
-        console.error('3D theater load error:', err);
-        setFailed(true);
-      });
+    function unavailable() {
+      if (cancelled) return;
+      film.pause();
+      setMode('failed');
+    }
+    const canvas = scene.renderer.domElement;
+    canvas.addEventListener('webglcontextlost', unavailable);
+    scene.loadAssets(dish).then(() => {
+      if (cancelled) return;
+      if (initialStage || reducedMotion) selectStep(stepOf(initialStage));
+      else replay();
+      scene.start();
+      window.__ainusha3d = {
+        ready: true,
+        jump: stageKey => selectStep(stepOf(stageKey)),
+        jumpStep: selectStep,
+        replay,
+        renderer: scene.renderer,
+      };
+    }).catch(unavailable);
 
     return () => {
       cancelled = true;
       window.__ainusha3d = undefined;
-      stage.setAfterRenderCallback(null);
-      director.dispose();
-      stage.dispose();
-      directorRef.current = null;
+      canvas.removeEventListener('webglcontextlost', unavailable);
+      film.dispose();
+      scene.dispose();
+      stage.current = null;
+      director.current = null;
     };
   }, [dish, initialStage, reducedMotion]);
 
-  const handleReplay = () => {
-    if (!directorRef.current) return;
-    setFinished(false);
-    setShowFullRecipe(false);
-    directorRef.current.playFullCookingFilm(dish, true);
-  };
-
-  const handleSelectStep = (idx: number) => {
-    if (!directorRef.current) return;
-    setFinished(false);
-    directorRef.current.playFromStep(dish, idx);
-  };
+  const playbackLabel = mode === 'playing' ? 'Пауза' : mode === 'ended' ? 'Повторить'
+    : mode === 'paused' ? 'Продолжить' : 'Смотреть';
+  const Action = mode === 'playing' ? Pause : mode === 'ended' ? RotateCcw : Play;
+  const Zoom = zoomed ? ZoomOut : ZoomIn;
 
   return (
-    <dialog
-      ref={modalRef}
-      className="theater-backdrop"
-      onCancel={onClose}
-      aria-label={`3D-приготовление по рецепту: ${dish.name}`}
-      onClick={onClose}
-    >
-      <div className="theater-frame" onClick={(e) => e.stopPropagation()}>
-        <div ref={hostRef} className="theater-canvas-host" />
-
-        {/* Live 3D-projected leader line + floating callout badge (desktop; hidden on mobile so 3D food stays 100% open) */}
-        {!loading && !showFullRecipe && (
-          <div className="theater-callout-layer" aria-hidden="true">
-            <svg className="theater-leader-svg">
-              <line ref={lineRef} className="theater-leader-line" x1="0" y1="0" x2="0" y2="0" />
-            </svg>
-            <div ref={dotRef} className="theater-leader-dot" />
-            <div ref={calloutRef} className="theater-callout-card">
-              <span className="theater-callout-kicker">{currentStep.tempBadge}</span>
-              <strong>{currentStep.calloutLabel}</strong>
-              <p>{currentStep.calloutSub}</p>
-            </div>
-          </div>
-        )}
-
-        {failed ? (
-          <div role="status" className="theater-loader">
-            <p>Не удалось открыть 3D. Пошаговый рецепт доступен на странице.</p>
-            <button className="button primary" onClick={onClose}>Вернуться к рецепту</button>
-          </div>
-        ) : loading && (
-          <div className="theater-loader">
-            <div className="theater-spinner" />
-            <span>Загружаем 3D-рецепт…</span>
-            <button className="text-link" onClick={onClose}>Отмена</button>
-          </div>
-        )}
-
-        {/* Top Bar: Dish title + Recipe toggle + Close */}
-        <div className="theater-top" inert={loading}>
-          <div className="theater-top-left">
-            <div className="theater-title-pill">
-              <ChefHat size={16} className="theater-chef-icon" />
-              <strong>{dish.name}</strong>
-              <span className="theater-dot" />
-              <span className="theater-temp-chip">
-                <Flame size={13} />
-                {currentStep.tempBadge}
-              </span>
-            </div>
-
-            {/* Live Recipe Step Caption Card — updates automatically as the 3D dish cooks! */}
-            {!loading && (
-              <div className="theater-recipe-caption" aria-live="polite">
-                <div className="theater-caption-head">
-                  <span className="theater-step-badge">Шаг {currentStep.stepNumber} из 4</span>
-                  <strong>{currentStep.title}</strong>
-                </div>
-                <p>{currentStep.instruction}</p>
+    <dialog ref={modal} className="theater-backdrop" aria-label={`3D-рецепт — ${dish.name}`}
+      onClick={event => { if (event.target === event.currentTarget) onClose(); }}
+      onCancel={event => {
+        if (showRecipe) { event.preventDefault(); toggleRecipe(); }
+        else onClose();
+      }}>
+      <div className="theater-frame">
+        <div className="theater-viewport">
+          <div ref={host} className="theater-canvas-host" role="group"
+            aria-label="Трёхмерное блюдо. Поворачивайте мышью, пальцем или стрелками на клавиатуре"
+            tabIndex={loading ? -1 : 0}
+            onKeyDown={event => {
+              const dx = event.key === 'ArrowRight' ? .26 : event.key === 'ArrowLeft' ? -.26 : 0;
+              const dy = event.key === 'ArrowUp' ? .25 : event.key === 'ArrowDown' ? -.25 : 0;
+              if (dx || dy) {event.preventDefault(); stage.current?.rotate(dx, dy);}
+            }}
+          />
+          {!loading && (
+            <>
+              <div className="theater-top">
+                <span className="theater-hint"><Rotate3D size={17}/>Можно вращать</span>
+                <button className="theater-recipe-toggle" type="button" aria-expanded={showRecipe}
+                  aria-label={showRecipe ? 'Скрыть рецепт' : 'Полный рецепт'} onClick={toggleRecipe}>
+                  <BookOpen size={17}/>{showRecipe ? 'К шагам' : 'Рецепт'}
+                </button>
+                <button type="button" className="theater-close" aria-label="Закрыть 3D-просмотр" onClick={onClose}>
+                  <X size={21}/>
+                </button>
               </div>
-            )}
-          </div>
-
-          <div className="theater-top-right">
-            <button
-              type="button"
-              className={`theater-recipe-toggle ${showFullRecipe ? 'is-active' : ''}`}
-              aria-label={showFullRecipe ? 'Скрыть рецепт' : 'Полный рецепт'}
-              aria-expanded={showFullRecipe}
-              onClick={() => setShowFullRecipe((v) => !v)}
-            >
-              <BookOpen size={16} />
-              <span>{showFullRecipe ? 'Скрыть рецепт' : 'Полный рецепт'}</span>
-            </button>
-            <button type="button" className="theater-close" onClick={onClose} aria-label="Закрыть 3D-просмотр">
-              <X size={20} strokeWidth={2.2} />
-            </button>
-          </div>
+              <div className="theater-tools">
+                {!showRecipe && (
+                  <button type="button" className="theater-play" onClick={togglePlayback}>
+                    <Action size={16} fill={mode === 'ended' ? 'none' : 'currentColor'}/>{playbackLabel}
+                  </button>
+                )}
+                <button type="button" className="theater-reset" aria-label="Вернуть исходный ракурс"
+                  title="Вернуть исходный ракурс"
+                  onClick={() => {stage.current?.resetDragSpring(); stage.current?.setZoom(false); setZoomed(false);}}>
+                  <RotateCcw size={18}/>
+                </button>
+                <button type="button" className="theater-zoom" aria-label={zoomed ? 'Отдалить' : 'Приблизить'}
+                  onClick={() => {stage.current?.setZoom(!zoomed); setZoomed(!zoomed);}}>
+                  <Zoom size={19}/>
+                </button>
+              </div>
+              <div className="theater-progress-track" aria-hidden="true">
+                <div className="theater-progress-fill" style={{width: `${progress}%`}}/>
+              </div>
+            </>
+          )}
         </div>
 
-        {/* Optional expandable full recipe ingredients & chef tip side sheet */}
-        {showFullRecipe && (
-          <aside className="theater-recipe-drawer" aria-label={`Рецепт: ${dish.name}`}>
-            <div className="drawer-head">
-              <h3>Рецепт: {dish.name}</h3>
-              <span className="drawer-meta">
-                {dish.recipe.servings} · {dish.recipe.difficulty}
-              </span>
-            </div>
-
-            <div className="drawer-block">
-              <h4>Ингредиенты</h4>
-              <ul>
-                {dish.recipe.ingredients.map((ing) => (
-                  <li key={ing}>{ing}</li>
-                ))}
-              </ul>
-            </div>
-
-            <div className="drawer-block">
-              <h4>Пошаговое приготовление</h4>
-              <ol>
-                {dish.recipe.steps.map((st, idx) => (
-                  <li
-                    key={st.stepNumber}
-                    className={idx === activeStepIdx ? 'is-current' : ''}
-                    onClick={() => handleSelectStep(idx)}
-                  >
-                    <strong>{st.title}</strong>
-                    <span>{st.instruction}</span>
-                  </li>
-                ))}
-              </ol>
-            </div>
-
-            <div className="drawer-tip">
-              <strong>Совет от «{SHOP_INFO.brandName}»:</strong> {dish.recipe.chefTip}
-            </div>
-          </aside>
-        )}
-
-        {/* Bottom Dock: 4-step interactive recipe bar + progress + controls */}
-        <div className="theater-bottom" inert={loading}>
-          <div className="theater-steps-bar" role="tablist" aria-label="Шаги рецепта">
-            {dish.recipe.steps.map((st, idx) => (
-              <button
-                key={st.stepNumber}
-                type="button"
-                role="tab"
-                aria-selected={idx === activeStepIdx}
-                className={`theater-step-pill ${idx === activeStepIdx ? 'is-active' : idx < activeStepIdx ? 'is-done' : ''}`}
-                onClick={() => handleSelectStep(idx)}
-              >
-                <span className="step-num">{st.stepNumber}</span>
-                <span className="step-label">{st.title}</span>
-              </button>
-            ))}
+        {loading ? (
+          <div className="theater-loader" role="status">
+            {mode === 'failed' ? (
+              <>
+                <strong>Не удалось открыть 3D</strong>
+                <p>Приготовьте это блюдо по пошаговой инструкции.</p>
+                <button className="button primary" onClick={onTextRecipe}>Читать рецепт</button>
+              </>
+            ) : (
+              <>
+                <div className="theater-spinner"/>
+                <strong>Загружаем 3D-рецепт…</strong>
+              </>
+            )}
+            <button className="text-link" onClick={onClose}>{mode === 'failed' ? 'Закрыть' : 'Отмена'}</button>
           </div>
-
-          <div className="theater-progress-track" aria-hidden="true">
-            <div className="theater-progress-fill" style={{ width: `${Math.round(progress * 100)}%` }} />
-          </div>
-
-          <div className="theater-bottom-row">
-            <div className="theater-dish-meta">
-              <span className="theater-price">{formatTenge(dish.price)}</span>
-              <span className="theater-weight">
-                {dish.weight} · {dish.piecesNote} · {dish.cookTime}
-              </span>
+        ) : (
+          <div className="theater-panel" ref={panel}>
+            <div className="theater-title-pill">
+              <span><ChefHat size={16}/>3D-рецепт <Clock3 size={15}/>{dish.cookTime}</span>
+              <strong>{dish.name}</strong>
             </div>
-
-            <div className="theater-actions">
-              <button
-                type="button"
-                className="btn-theater-ghost"
-                onClick={handleReplay}
-                title="Повторить анимацию готовки по рецепту"
-              >
-                <RotateCcw size={16} />
-                <span>{finished ? 'Готовить ещё раз' : 'Сначала'}</span>
+            {showRecipe ? (
+              <aside className="theater-recipe-drawer" aria-label="Полный рецепт">
+                <h3>Ингредиенты · {dish.recipe.servings}</h3>
+                <ul>{dish.recipe.ingredients.map(ing => <li key={ing}>{ing}</li>)}</ul>
+                <h3>Приготовление</h3>
+                <ol>
+                  {steps.map((item, i) => (
+                    <li key={item.stepNumber}>
+                      <button aria-current={i === index ? 'step' : undefined} onClick={() => selectStep(i)}>
+                        <strong>{item.stepNumber}. {item.title}</strong>
+                        {item.instruction}
+                      </button>
+                    </li>
+                  ))}
+                </ol>
+                <p><b>Совет повара</b> {dish.recipe.chefTip}</p>
+              </aside>
+            ) : (
+              <>
+                <div className="theater-steps-bar" role="group" aria-label="Перейти к шагу рецепта">
+                  {steps.map((item, i) => (
+                    <button type="button" className="theater-step-pill" key={item.stepNumber}
+                      aria-current={index === i ? 'step' : undefined}
+                      aria-label={`Шаг ${item.stepNumber} — ${item.title}`}
+                      onClick={() => selectStep(i)}>
+                      <span>{item.stepNumber}</span>
+                    </button>
+                  ))}
+                </div>
+                <div className="theater-recipe-caption" aria-live="polite" aria-atomic="true">
+                  <div className="theater-caption-head">
+                    <span className="theater-step-badge">Шаг {step.stepNumber} из {steps.length}</span>
+                    <span>{step.tempBadge}</span>
+                  </div>
+                  <h3>{step.title}</h3>
+                  <p>{step.instruction}</p>
+                </div>
+                <div className="theater-navigation">
+                  <button className="button outline" disabled={index === 0} onClick={() => selectStep(index - 1)}>
+                    <ArrowLeft size={17}/>Назад
+                  </button>
+                  <button className="button primary" onClick={() => last ? replay() : selectStep(index + 1)}>
+                    {last ? <>Заново <RotateCcw size={17}/></> : <>Далее <ArrowRight size={17}/></>}
+                  </button>
+                </div>
+              </>
+            )}
+            <div className="theater-order">
+              <button className="theater-product" onClick={onProduct}>
+                <ShoppingBag size={20}/><span>К товару <Price dish={dish}/></span>
               </button>
-
-              <button
-                type="button"
-                className="btn-theater-outline"
-                onClick={() => {
-                  onClose();
-                  onFindShop();
-                }}
-              >
-                <MapPin size={16} />
-                <span>Где купить</span>
+              <button className="btn-theater-outline" onClick={onFindShop} aria-label="Где купить" title="Где купить">
+                <MapPin size={19}/>
               </button>
-
-              <a
-                href={buildWhatsAppInquiryUrl(dish)}
-                target="_blank"
-                rel="noreferrer"
-                className="btn-theater-primary"
-              >
-                <MessageCircle size={16} />
-                <span>WhatsApp</span>
+              <a className="btn-theater-primary" href={buildWhatsAppInquiryUrl(dish)} target="_blank" rel="noreferrer">
+                <WhatsApp/>WhatsApp
               </a>
             </div>
           </div>
-        </div>
+        )}
       </div>
     </dialog>
   );
-};
+}

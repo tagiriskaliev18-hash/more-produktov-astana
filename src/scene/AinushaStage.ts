@@ -1,21 +1,16 @@
+import { dressPlate, garnishMaps } from './Plating';
+import { FoodSurfaces, planarUV } from './FoodSurfaces';
+import { buildPortions } from './Seafood';
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
-import { DISHES, type DishId, type DishProduct, type RecipeStep } from '../data/products';
+import { DISHES, type DishId, type DishProduct } from '../data/products';
 import {
   createAinushaPouchTexture,
-  createCeramicSpeckleTexture,
   createContactShadowTexture,
-  createFoodCookTextures,
-  createHoneyOakTexture,
-  createLagmanBrothTexture,
-  createSearedBeefTexture,
   createSunlitMarbleTexture,
   createSunlitWallTexture,
-  createWovenPlacematTexture,
 } from './textures';
 import {
-  attachDualCookShader,
-  attachMeshyPhotoCookShader,
   BurstParticles,
   createBoilingWaterMesh,
   createGasFlameMesh,
@@ -77,17 +72,6 @@ function preloadDishPhoto(dish: DishProduct): Promise<HTMLImageElement | undefin
   });
 }
 
-/**
- * Prefetches the 4 core GLB buffers silently while the user browses the menu
- * so opening "Готовить в 3D" is nearly instant!
- */
-export function preloadAinusha3DAssets(): void {
-  const base = import.meta.env.BASE_URL || './';
-  for (const f of ['ainusha_pack.glb', 'seafood_foods.glb', 'ainusha_cookware.glb', 'ainusha_tableware.glb']) {
-    void fetchGlbBuffer(`${base}models/${f}`).catch(() => {});
-  }
-}
-
 export const ZONE_X = {
   pack: -5.4,
   stove: 0.0,
@@ -101,12 +85,6 @@ export interface StageCameraState {
   targetX: number;
   targetY: number;
   targetZ: number;
-}
-
-export interface ScreenAnchorPoint {
-  x: number;
-  y: number;
-  visible: boolean;
 }
 
 export interface DishAssetsRig {
@@ -157,13 +135,6 @@ export interface DishAssetsRig {
   cookUniforms: CookUniformHandle[];
 }
 
-/**
- * BRIGHT SUNLIT EDITORIAL FOOD-PHOTOGRAPHY 3D STAGE (HIGH CONTRAST, ZERO MOBILE LAG!)
- * - Tight dynamic shadow frustum tracks active zone -> 6x sharper contact shadows even at 1024px mobile!
- * - Rich sunlit plaster kitchen wall + distant shelf props + walnut-oak table + woven Kazakh placemat.
- * - Full-bleed glossy @ainushaa.kz retail foil packaging.
- * - Exact runtime Box3 surface-snapped botanical garnishes (dill, scallion rings, cilantro, berries, butter) -> ZERO clipping!
- */
 export class AinushaStage {
   readonly renderer: THREE.WebGLRenderer;
   readonly scene: THREE.Scene;
@@ -176,13 +147,8 @@ export class AinushaStage {
   private rimLight!: THREE.DirectionalLight;
   private sunShaft!: THREE.Mesh;
 
-  private readonly foodTemplates = new Map<string, THREE.Object3D>();
-  private readonly garnishTemplates = new Map<string, THREE.Object3D>();
-  private readonly foodTexCache = new Map<
-    DishId,
-    { rawMap: THREE.CanvasTexture; cookedMap: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture }
-  >();
-  private beefTex!: { map: THREE.CanvasTexture; bumpMap: THREE.CanvasTexture };
+  private readonly surfaces = new FoodSurfaces();
+  private readonly contacts: THREE.Mesh[] = [];
   private readonly photoCache = new Map<DishId, HTMLImageElement>();
   private readonly labelTextures = new Map<DishId, THREE.CanvasTexture>();
   private readonly foodContainer = new THREE.Group();
@@ -213,9 +179,8 @@ export class AinushaStage {
   private elapsed = 0;
   private disposed = false;
   private currentDish: DishProduct = DISHES[0];
-  private onAfterRenderCallback: (() => void) | null = null;
-  private readonly tmpVec = new THREE.Vector3();
-  private readonly tmpBox = new THREE.Box3();
+  private paused = false;
+  private needsFrame = true;
 
   constructor(container: HTMLElement) {
     this.container = container;
@@ -229,8 +194,8 @@ export class AinushaStage {
     });
     this.renderer.setPixelRatio(dpr);
     this.renderer.setSize(container.clientWidth || window.innerWidth, container.clientHeight || window.innerHeight);
-    this.renderer.toneMapping = THREE.AgXToneMapping;
-    this.renderer.toneMappingExposure = 1.08;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = .87;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -251,16 +216,32 @@ export class AinushaStage {
     this.scene.add(this.foodContainer);
 
     this.bindPointerEvents();
-    window.addEventListener('resize', this.handleResize);
+    const observer = new ResizeObserver(this.handleResize);
+    observer.observe(container);
+    this.disposables.push({dispose: () => observer.disconnect()});
   }
 
-  setAfterRenderCallback(cb: (() => void) | null) {
-    this.onAfterRenderCallback = cb;
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    this.needsFrame = true;
+  }
+
+  setZoom(large: boolean) {
+    this.camera.zoom = large ? 1.38 : 1;
+    this.camera.updateProjectionMatrix();
+    this.needsFrame = true;
+  }
+
+  rotate(dx: number, dy: number) {
+    const limit = this.camState.targetX < -3 ? .85 : Math.PI * 2;
+    this.dragTargetX = THREE.MathUtils.clamp(this.dragTargetX + dx, -limit, limit);
+    this.dragTargetY = THREE.MathUtils.clamp(this.dragTargetY + dy, -1.55, 1.5);
+    this.needsFrame = true;
   }
 
   private computeAdaptiveFov(aspect: number): number {
-    if (aspect >= 1.1) return 35;
-    return Math.min(60, Math.max(35, 35 / Math.pow(Math.max(0.42, aspect), 0.54)));
+    const height = Math.max(.393, .355 / Math.max(.29, aspect));
+    return THREE.MathUtils.radToDeg(2 * Math.atan(height));
   }
 
   private setupSunlitEnvironment() {
@@ -294,7 +275,7 @@ export class AinushaStage {
 
     const envRT = pmrem.fromScene(envScene, 0.04);
     this.scene.environment = envRT.texture;
-    this.scene.environmentIntensity = 0.68;
+    this.scene.environmentIntensity = .86;
     pmrem.dispose();
     this.disposables.push(envRT);
   }
@@ -305,7 +286,7 @@ export class AinushaStage {
     this.scene.add(hemi);
 
     // Side-grazing morning sunbeam key light with TIGHT dynamic frustum following active zone (single shadow caster for 60fps!)
-    const sun = new THREE.DirectionalLight('#FFF0D2', 3.15);
+    const sun = new THREE.DirectionalLight('#fff4e7', 2.3);
     sun.position.set(ZONE_X.pack - 3.6, 5.6, 4.2);
     sun.castShadow = true;
     const shadowRes = window.innerWidth <= 768 ? 1024 : 2048;
@@ -328,7 +309,7 @@ export class AinushaStage {
     this.sunTarget = target;
 
     // Focused sunlight pool directly onto the active dish/product (no extra shadow map cost!)
-    const spot = new THREE.SpotLight('#FFF2D4', 44, 15, Math.PI / 5.4, 0.52, 1.35);
+    const spot = new THREE.SpotLight('#fff8e8', 19, 15, Math.PI / 5.4, 0.52, 1.35);
     spot.position.set(ZONE_X.pack - 3.0, 4.8, 2.8);
     spot.castShadow = false;
     spot.target = target;
@@ -336,7 +317,7 @@ export class AinushaStage {
     this.sunSpot = spot;
 
     // Warm golden culinary backlight rim (makes roe, seafood glaze, herbs & steam glow!)
-    const rim = new THREE.DirectionalLight('#FFB854', 1.65);
+    const rim = new THREE.DirectionalLight('#ffe6cb', 1.25);
     rim.position.set(ZONE_X.pack + 3.8, 3.8, -4.6);
     rim.castShadow = false;
     rim.target = target;
@@ -385,10 +366,10 @@ export class AinushaStage {
 
   private setupSunlitKitchen() {
     const marble = createSunlitMarbleTexture();
-    const oak = createHoneyOakTexture();
+    const oak = this.surfaces.texture('walnut');
     const wallTex = createSunlitWallTexture();
     const contactTex = createContactShadowTexture();
-    this.disposables.push(marble.map, marble.bumpMap, oak.map, oak.bumpMap, wallTex, contactTex);
+    this.disposables.push(marble.map, marble.bumpMap, wallTex, contactTex);
 
     // Zone 1 + Zone 2: Bright Sunlit Travertine Marble Countertop
     const counter = new THREE.Mesh(
@@ -409,15 +390,16 @@ export class AinushaStage {
     const oakTable = new THREE.Mesh(
       new THREE.BoxGeometry(9.7, 0.36, 6.8),
       new THREE.MeshStandardMaterial({
-        map: oak.map,
-        bumpMap: oak.bumpMap,
-        bumpScale: 0.022,
+        map: oak,
+        bumpMap: oak,
+        bumpScale: .005,
         roughness: 0.44,
         metalness: 0.02,
       }),
     );
     oakTable.position.set(7.75, -0.18, -0.2);
     oakTable.receiveShadow = true;
+    planarUV(oakTable.geometry, 5.8);
     this.scene.add(oakTable);
 
     // Warm brushed brass seam between marble & walnut table
@@ -438,7 +420,7 @@ export class AinushaStage {
     // Warm walnut kitchen wall shelf
     const ledge = new THREE.Mesh(
       new THREE.BoxGeometry(28, 0.14, 0.65),
-      new THREE.MeshStandardMaterial({ map: oak.map, roughness: 0.52 }),
+      new THREE.MeshStandardMaterial({ map: oak, roughness: 0.52 }),
     );
     ledge.position.set(0.6, 1.72, -3.18);
     ledge.receiveShadow = true;
@@ -447,7 +429,7 @@ export class AinushaStage {
     // Tasteful low-poly distant kitchen shelf decor (adds warmth & spatial depth behind all 3 zones!)
     const decorCeramic = new THREE.MeshStandardMaterial({ color: '#F3E9DA', roughness: 0.32 });
     const decorClay = new THREE.MeshStandardMaterial({ color: '#B86A42', roughness: 0.56 });
-    const decorWood = new THREE.MeshStandardMaterial({ map: oak.map, roughness: 0.48 });
+    const decorWood = new THREE.MeshStandardMaterial({ map: oak, roughness: 0.48 });
     const decorHerb = new THREE.MeshStandardMaterial({ color: '#2E6E28', roughness: 0.55 });
 
     const shelfItems: Array<() => THREE.Object3D> = [
@@ -528,11 +510,12 @@ export class AinushaStage {
 
     const [packGltf, foodsGltf, cookwareGltf, tablewareGltf, activeImg] = await Promise.all([
       parseCached('ainusha_pack.glb'),
-      parseCached('seafood_foods.glb'),
+      ['Seafood_WholeFish', 'Seafood_Capelin'].includes(initialDish.foodMeshName) ? parseCached('seafood_foods.glb') : null,
       parseCached('ainusha_cookware.glb'),
       parseCached('ainusha_tableware.glb'),
       preloadDishPhoto(initialDish),
     ]);
+    if (this.disposed) return;
     if (activeImg) this.photoCache.set(initialDish.id, activeImg);
 
     const enableShadows = (root: THREE.Object3D) => {
@@ -555,18 +538,29 @@ export class AinushaStage {
     const pouchTearRestPos = pouchTearStrip.position.clone();
     this.scene.add(pouchGroup);
 
-    // 2. Register sculpted & Meshy food templates (build textures lazily per active dish for instant startup!)
-    foodsGltf.scene.children.forEach((child) => {
-      enableShadows(child);
-      this.foodTemplates.set(child.name, child);
-    });
-    this.beefTex = createSearedBeefTexture();
-    this.disposables.push(this.beefTex.map, this.beefTex.bumpMap);
+
+    const fish = foodsGltf?.scene.getObjectByName('Seafood_WholeFish');
+    const portions = buildPortions(initialDish, this.surfaces, fish);
+    garnishMaps(initialDish.foodMeshName, this.surfaces);
+    this.foodContainer.add(...portions);
+    enableShadows(this.foodContainer);
 
     // 3. Stove & Cookware assembly (Zone 2)
     const stoveGroup = new THREE.Group();
     stoveGroup.position.set(ZONE_X.stove, 0.14, 0.0);
     enableShadows(cookwareGltf.scene);
+    cookwareGltf.scene.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      const mat = mesh.material as THREE.MeshStandardMaterial;
+      if (mat.name === 'Mat_CastIron' || mat.name === 'Mat_HearthStone') {
+        planarUV(mesh.geometry, 2.6);
+        mat.map = mat.bumpMap = this.surfaces.texture('iron');
+        mat.bumpScale = .005;
+        mat.roughness = .64;
+        mat.metalness = .29;
+        mat.color.set('#cccbd0');
+      }
+    });
 
     const burner = cookwareGltf.scene.getObjectByName('Stove_Burner');
     if (burner) {
@@ -589,11 +583,10 @@ export class AinushaStage {
       stoveGroup.add(part);
     });
 
-    const oakTex = createHoneyOakTexture();
-    this.disposables.push(oakTex.map, oakTex.bumpMap);
+    const walnut = this.surfaces.texture('walnut');
     const prepBoard = new THREE.Mesh(
       new THREE.BoxGeometry(2.6, 0.14, 2.0),
-      new THREE.MeshStandardMaterial({ map: oakTex.map, bumpMap: oakTex.bumpMap, bumpScale: 0.015, roughness: 0.48 }),
+      new THREE.MeshStandardMaterial({ map: walnut, bumpMap: walnut, bumpScale: 0.015, roughness: 0.48 }),
     );
     prepBoard.position.set(0, 0.07, 0);
     prepBoard.castShadow = true;
@@ -602,7 +595,7 @@ export class AinushaStage {
     stoveGroup.add(prepBoard);
 
     const { mesh: flameMesh, uniforms: flameUniforms } = createGasFlameMesh();
-    flameMesh.position.set(0, -0.18, 0);
+    flameMesh.position.set(0, -.31, 0);
     flameMesh.scale.set(0.86, 0.85, 0.86);
     stoveGroup.add(flameMesh);
 
@@ -623,18 +616,17 @@ export class AinushaStage {
     skilletButterCube.visible = false;
     stoveGroup.add(skilletButterCube);
 
-    // Subtle shimmering melted-butter film inside skillet (NEVER harsh glowing orange circle!)
-    const skilletButterPool = new THREE.Mesh(
-      new THREE.CircleGeometry(0.88, 32),
-      new THREE.MeshStandardMaterial({ color: '#E8B230', roughness: 0.16, metalness: 0.04, transparent: true, opacity: 0.42 }),
-    );
+    const oil = initialDish.cookMethod === 'skillet'
+      ? this.surfaces.material('sizzle', { roughness: .31, bump: .007 }) : new THREE.MeshStandardMaterial();
+    const skilletButterPool = new THREE.Mesh(new THREE.CircleGeometry(1.027, 64), oil);
     skilletButterPool.rotation.x = -Math.PI / 2;
-    skilletButterPool.position.set(0, 0.102, 0);
+    skilletButterPool.position.set(0, .092, 0);
+    skilletButterPool.receiveShadow = true;
     skilletButterPool.visible = false;
     stoveGroup.add(skilletButterPool);
 
     const burnerLight = new THREE.PointLight('#FF8A38', 0, 6.2, 1.8);
-    burnerLight.position.set(0, 0.22, 0.38);
+    burnerLight.position.set(0, -.045, .38);
     stoveGroup.add(burnerLight);
 
     const stoveSteam = new SteamEmitter(18);
@@ -644,10 +636,12 @@ export class AinushaStage {
     this.scene.add(stoveGroup);
 
     // 4. Dining Tableware & Botanical Garnish Templates (Zone 3)
-    const ceramicTex = createCeramicSpeckleTexture('#FAF5EC');
-    const placematTex = createWovenPlacematTexture();
+    const ceramicTex = this.surfaces.texture('china');
+    ceramicTex.repeat.set(2.5, 2.5);
+    const placematTex = this.surfaces.texture('linen');
+    placematTex.repeat.set(2.7, 2.1);
     const contactTex = createContactShadowTexture();
-    this.disposables.push(ceramicTex, placematTex, contactTex);
+    this.disposables.push(contactTex);
 
     const tableGroup = new THREE.Group();
     tableGroup.position.set(ZONE_X.table, 0.012, 0.0);
@@ -661,15 +655,17 @@ export class AinushaStage {
         mats.forEach((m) => {
           const std = m as THREE.MeshStandardMaterial;
           if (std.name?.includes('Mat_StonewareCream') || std.name?.includes('Mat_CharcoalCeramic')) {
+            planarUV(mesh.geometry, 2.64);
             std.map = ceramicTex;
-            std.color.set('#FAF5EC');
+            std.color.set('#fffefc');
             std.roughness = 0.24;
             std.needsUpdate = true;
           } else if (std.name?.includes('Mat_WarmOak')) {
-            std.map = oakTex.map;
-            std.bumpMap = oakTex.bumpMap;
-            std.bumpScale = 0.018;
-            std.color.set('#A26B34');
+            std.map = walnut;
+            std.bumpMap = walnut;
+            std.bumpScale = .005;
+            planarUV(mesh.geometry, 2.55);
+            std.color.set('#ffebd8');
             std.roughness = 0.42;
             std.needsUpdate = true;
           } else if (std.name?.includes('Mat_FreshDill')) {
@@ -720,21 +716,13 @@ export class AinushaStage {
     const napkin = getPart(tablewareGltf.scene, 'Napkin_Linen');
     const spoon = getPart(tablewareGltf.scene, 'Cutlery_Spoon');
 
-    // Store all individual botanical garnish templates for exact surface-snapped placement!
-    const garnishNames = [
-      'Garnish_Butter',
-      'Garnish_DillSprig',
-      'Garnish_ScallionRing',
-      'Garnish_CilantroLeaf',
-      'Garnish_Berries',
-      'Garnish_SingleRaspberry',
-      'Garnish_SingleBlueberry',
-      'Garnish_Onion',
-      'Garnish_Herb',
-    ];
-    for (const gName of garnishNames) {
-      const obj = tablewareGltf.scene.getObjectByName(gName);
-      if (obj) this.garnishTemplates.set(gName, obj);
+    const shadow = new THREE.MeshBasicMaterial({ map: contactTex, transparent: true, depthWrite: false });
+    for (const piece of portions) {
+      const size = new THREE.Box3().setFromObject(piece, true).getSize(new THREE.Vector3());
+      const contact = new THREE.Mesh(new THREE.PlaneGeometry(size.x * 1.46, size.z * 1.42), shadow);
+      contact.rotation.x = -Math.PI / 2;
+      this.contacts.push(contact);
+      this.scene.add(contact);
     }
 
     [plateBowl, plateFlat, plateBoard].forEach((p) => {
@@ -745,10 +733,11 @@ export class AinushaStage {
 
     // Woven Kazakh-trim table runner placemat under center plate + baked contact shadows!
     const placematMesh = new THREE.Mesh(
-      new THREE.PlaneGeometry(3.25, 2.35),
+      new THREE.PlaneGeometry(3.62, 2.75),
       new THREE.MeshStandardMaterial({ map: placematTex, roughness: 0.90, metalness: 0.0 }),
     );
     placematMesh.rotation.x = -Math.PI / 2;
+    placematMesh.rotation.z = -.24;
     placematMesh.position.set(0, -0.008, 0.02);
     placematMesh.receiveShadow = true;
     tableGroup.add(placematMesh);
@@ -775,20 +764,15 @@ export class AinushaStage {
     spoon.rotation.y = 0.10;
     tableGroup.add(ramekin, teaPiala, napkin, spoon);
 
-    // Rich spiced ruby-crimson lagman gravy pool inside stoneware bowl (NO cartoon dots!)
-    const lagmanBrothTex = createLagmanBrothTexture();
-    this.disposables.push(lagmanBrothTex);
+    const sauce = initialDish.plateMeshName === 'Plate_Bowl'
+      ? this.surfaces.material(initialDish.cookMethod === 'kazan' ? 'cream' : 'garlic', { roughness: .24 })
+      : new THREE.MeshStandardMaterial();
     const bowlBrothDisc = new THREE.Mesh(
-      new THREE.CircleGeometry(0.86, 36),
-      new THREE.MeshStandardMaterial({
-        map: lagmanBrothTex,
-        color: '#FFFFFF',
-        roughness: 0.08,
-        metalness: 0.03,
-      }),
+      new THREE.CircleGeometry(initialDish.cookMethod === 'kazan' ? .83 : .754, 64), sauce,
     );
+    bowlBrothDisc.receiveShadow = true;
     bowlBrothDisc.rotation.x = -Math.PI / 2;
-    bowlBrothDisc.position.set(0, 0.28, 0);
+    bowlBrothDisc.position.set(0, initialDish.cookMethod === 'kazan' ? .263 : .21, 0);
     bowlBrothDisc.visible = false;
     tableGroup.add(bowlBrothDisc);
 
@@ -848,10 +832,12 @@ export class AinushaStage {
       tableSteam,
       teaSteam,
       burst,
-      foodPieces: [],
-      cookUniforms: [],
+      foodPieces: portions,
+      cookUniforms: [this.surfaces],
     };
 
+    await this.surfaces.ready();
+    if (this.disposed) return;
     if (document.fonts && document.fonts.ready) {
       await Promise.race([document.fonts.ready, new Promise((r) => setTimeout(r, 250))]);
     }
@@ -859,11 +845,6 @@ export class AinushaStage {
   }
 
   private ensureDishAssets(dish: DishProduct) {
-    if (!this.foodTexCache.has(dish.id)) {
-      const texSet = createFoodCookTextures(dish);
-      this.foodTexCache.set(dish.id, texSet);
-      this.disposables.push(texSet.rawMap, texSet.cookedMap, texSet.bumpMap);
-    }
     if (!this.labelTextures.has(dish.id)) {
       const img = this.photoCache.get(dish.id) ?? globalPhotoCache.get(dish.id);
       this.labelTextures.set(dish.id, createAinushaPouchTexture(dish, img, globalBrandLogo));
@@ -890,6 +871,7 @@ export class AinushaStage {
     const tex = this.labelTextures.get(id);
     if (!tex || !this.rig) return;
     const mat = this.rig.pouchLabelMesh.material as THREE.MeshStandardMaterial;
+    this.needsFrame = true;
     mat.map = tex;
     mat.color.set('#FFFFFF');
     mat.roughness = 0.24;
@@ -898,169 +880,18 @@ export class AinushaStage {
   }
 
   clearDynamicGarnishes() {
-    if (!this.rig) return;
-    const grp = this.rig.dynamicGarnishGroup;
-    while (grp.children.length > 0) {
-      grp.remove(grp.children[0]);
-    }
+    this.rig.dynamicGarnishGroup.visible = false;
+    this.rig.dynamicGarnishGroup.position.y = 0;
   }
 
-  /**
-   * RAYCASTED ZERO-FLOATING SURFACE-SNAPPED GARNISH PLACEMENT!
-   * Traces straight down onto the actual 3D food meshes & plate so NO butter, herb, berry or onion EVER floats!
-   */
-  placeSurfaceSnappedGarnishes(dish: DishProduct, foodPieces: THREE.Object3D[]) {
-    this.clearDynamicGarnishes();
-    const grp = this.rig.dynamicGarnishGroup;
-    const tableX = ZONE_X.table;
-    const tableY = this.rig.tableGroup.position.y;
-
-    this.scene.updateMatrixWorld(true);
-    const ray = new THREE.Raycaster();
-    const down = new THREE.Vector3(0, -1, 0);
-    const activePlate = this.rig.plateBowl.visible
-      ? this.rig.plateBowl
-      : this.rig.plateFlat.visible
-        ? this.rig.plateFlat
-        : this.rig.plateBoard;
-    const hitTargets: THREE.Object3D[] = [...foodPieces, activePlate];
-
-    const raycastSurfaceY = (lx: number, lz: number, fallbackY: number): { y: number; hit: boolean } => {
-      ray.set(new THREE.Vector3(tableX + lx, 3.0, lz), down);
-      const hits = ray.intersectObjects(hitTargets, true);
-      if (hits.length > 0) {
-        return { y: hits[0].point.y - tableY, hit: true };
-      }
-      return { y: fallbackY, hit: false };
-    };
-
-    const measurePiece = (piece: THREE.Object3D) => {
-      piece.updateMatrixWorld(true);
-      this.tmpBox.setFromObject(piece);
-      return {
-        cx: (this.tmpBox.min.x + this.tmpBox.max.x) * 0.5 - tableX,
-        cz: (this.tmpBox.min.z + this.tmpBox.max.z) * 0.5,
-        topY: this.tmpBox.max.y - tableY,
-      };
-    };
-
-    const spawnOnSurface = (
-      tmplName: string,
-      lx: number,
-      lz: number,
-      sinkOffset = 0.003,
-      ry = 0,
-      scale = 1.0,
-      rx = 0,
-      rz = 0,
-      foodOnly = true,
-    ) => {
-      const tmpl = this.garnishTemplates.get(tmplName);
-      if (!tmpl) return null;
-      ray.set(new THREE.Vector3(tableX + lx, 3.0, lz), down);
-      const hits = ray.intersectObjects(foodOnly ? foodPieces : hitTargets, true);
-      if (hits.length === 0) return null;
-      const ly = hits[0].point.y - tableY - sinkOffset;
-      const clone = tmpl.clone(true);
-      clone.position.set(lx, ly, lz);
-      clone.rotation.set(rx, ry, rz);
-      clone.scale.setScalar(scale);
-      grp.add(clone);
-      return clone;
-    };
-
-    if (dish.garnishType === 'butter_dill' && foodPieces.length > 0) {
-      const hero = measurePiece(foodPieces[foodPieces.length - 1]);
-      spawnOnSurface('Garnish_Butter', hero.cx, hero.cz, 0.005, 0.42, 0.95, 0.05, -0.04, true);
-      for (let i = 0; i < Math.min(5, foodPieces.length - 1); i += 2) {
-        const m = measurePiece(foodPieces[i]);
-        spawnOnSurface('Garnish_DillSprig', m.cx, m.cz, 0.003, i * 1.25, 1.05, 0, 0, true);
-      }
-      spawnOnSurface('Garnish_DillSprig', hero.cx + 0.05, hero.cz - 0.04, 0.002, 2.1, 1.0, 0, 0, true);
-    } else if (dish.garnishType === 'herb_pepper' && foodPieces.length > 0) {
-      foodPieces.slice(0, 6).forEach((p, idx) => {
-        const m = measurePiece(p);
-        if (idx % 2 === 0) {
-          spawnOnSurface('Garnish_DillSprig', m.cx + 0.02, m.cz - 0.02, 0.002, idx * 1.4, 1.08, 0, 0, true);
-        } else {
-          spawnOnSurface('Garnish_ScallionRing', m.cx, m.cz, 0.003, idx * 1.1, 0.96, 0.04, 0.03, true);
-        }
-      });
-    } else if (dish.garnishType === 'berries_honey' && foodPieces.length > 0) {
-      const hero = measurePiece(foodPieces[foodPieces.length - 1]);
-      spawnOnSurface('Garnish_Berries', hero.cx, hero.cz, 0.006, 0.18, 1.02, 0, 0, true);
-      for (const [bx, bz, isBlue] of [
-        [-0.82, 0.36, false],
-        [-0.70, 0.52, true],
-        [0.80, 0.42, false],
-        [0.68, -0.58, true],
-      ] as Array<[number, number, boolean]>) {
-        const res = raycastSurfaceY(bx, bz, 0.105);
-        if (res.hit) {
-          spawnOnSurface(isBlue ? 'Garnish_SingleBlueberry' : 'Garnish_SingleRaspberry', bx, bz, 0.002, bx * 2, 1.0, 0, 0, false);
-        }
-      }
-    } else if (dish.garnishType === 'onion_butter' && foodPieces.length > 0) {
-      const centerPieces = foodPieces.slice(Math.max(0, foodPieces.length - 4));
-      centerPieces.forEach((p, idx) => {
-        const m = measurePiece(p);
-        spawnOnSurface('Garnish_Onion', m.cx, m.cz, 0.004, idx * 1.4 + 0.2, 1.05, 0.06, 0.04, true);
-        if (idx % 2 === 0) {
-          spawnOnSurface('Garnish_DillSprig', m.cx + 0.02, m.cz + 0.02, 0.002, idx * 1.7, 1.05, 0, 0, true);
-        }
-      });
-    } else if (dish.garnishType === 'broth_herb' && foodPieces.length > 0) {
-      foodPieces.slice(0, 6).forEach((p, i) => {
-        const m = measurePiece(p);
-        if (i % 2 === 0) {
-          spawnOnSurface('Garnish_ScallionRing', m.cx, m.cz, 0.003, i * 0.9, 0.96, 0, 0, true);
-        } else {
-          spawnOnSurface('Garnish_CilantroLeaf', m.cx, m.cz, 0.002, i * 1.5, 1.15, 0, 0, true);
-        }
-      });
-    } else if (dish.garnishType === 'sorpa_onion' && foodPieces.length > 0) {
-      foodPieces.forEach((p, idx) => {
-        const m = measurePiece(p);
-        spawnOnSurface('Garnish_Onion', m.cx, m.cz, 0.003, idx * 1.3, 1.28, 0, 0, true);
-        spawnOnSurface('Garnish_DillSprig', m.cx + 0.04, m.cz + 0.02, 0.002, idx * 1.8, 1.12, 0, 0, true);
-      });
+  placeSurfaceSnappedGarnishes(dish: DishProduct, pieces: THREE.Object3D[]) {
+    const { dynamicGarnishGroup, tableGroup, plateBowl, plateFlat, plateBoard } = this.rig;
+    if (!dynamicGarnishGroup.children.length) {
+      this.scene.updateMatrixWorld(true);
+      const plate = plateBowl.visible ? plateBowl : plateFlat.visible ? plateFlat : plateBoard;
+      dressPlate(dish, pieces, tableGroup, plate, dynamicGarnishGroup, this.surfaces);
     }
-  }
-
-  /**
-   * Projects a 3D recipe anchor point onto normalized CSS viewport coordinates inside the canvas
-   * for crisp on-screen recipe callout badges!
-   */
-  getCalloutScreenPosition(anchor: RecipeStep['calloutAnchor']): ScreenAnchorPoint {
-    const w = this.container.clientWidth || window.innerWidth;
-    const h = this.container.clientHeight || window.innerHeight;
-    if (!this.rig) return { x: w * 0.5, y: h * 0.4, visible: false };
-
-    const cookAnchorY =
-      this.currentDish.cookMethod === 'skillet'
-        ? 0.48
-        : this.currentDish.cookMethod === 'hearth' || this.currentDish.cookMethod === 'board'
-          ? 0.54
-          : 1.08;
-
-    if (anchor === 'pack') {
-      this.tmpVec.set(ZONE_X.pack + 0.92, 1.38, 0.12);
-    } else if (anchor === 'cookware') {
-      this.tmpVec.set(ZONE_X.stove + 0.95, cookAnchorY, 0.0);
-    } else if (anchor === 'food') {
-      this.tmpVec.set(ZONE_X.stove + 0.62, cookAnchorY + 0.08, 0.12);
-    } else if (anchor === 'garnish') {
-      this.tmpVec.set(ZONE_X.table + 0.68, 0.62, 0.0);
-    } else {
-      this.tmpVec.set(ZONE_X.table + 0.72, 0.52, 0.08);
-    }
-
-    this.camera.updateMatrixWorld();
-    this.tmpVec.project(this.camera);
-    const visible = this.tmpVec.z >= -1 && this.tmpVec.z <= 1;
-    const x = (this.tmpVec.x * 0.5 + 0.5) * w;
-    const y = (-this.tmpVec.y * 0.5 + 0.5) * h;
-    return { x, y, visible };
+    dynamicGarnishGroup.visible = true;
   }
 
   equipDish(dish: DishProduct) {
@@ -1086,127 +917,6 @@ export class AinushaStage {
       }
     });
 
-    while (this.foodContainer.children.length > 0) {
-      const child = this.foodContainer.children[0];
-      this.foodContainer.remove(child);
-      child.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) {
-          const m = (o as THREE.Mesh).material;
-          if (Array.isArray(m)) m.forEach((x) => x.dispose());
-          else m?.dispose();
-        }
-      });
-    }
-
-    const texSet = this.foodTexCache.get(dish.id);
-    const pieces: THREE.Object3D[] = [];
-    const cookHandles: CookUniformHandle[] = [];
-
-    const setupPieceMaterials = (clone: THREE.Object3D) => {
-      clone.traverse((obj) => {
-        if ((obj as THREE.Mesh).isMesh) {
-          const mesh = obj as THREE.Mesh;
-          mesh.castShadow = true;
-          mesh.receiveShadow = true;
-          const hasVC = Boolean(mesh.geometry?.attributes?.color);
-          const srcMats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-          const clonedMats = srcMats.map((m) => {
-            const cm = (m as THREE.MeshStandardMaterial).clone();
-            const mName = cm.name || '';
-            const isAccent =
-              mName.includes('Sesame') ||
-              mName.includes('Pepper') ||
-              mName.includes('Herb') ||
-              mName.includes('Beef') ||
-              mName.includes('PizzaSauce') ||
-              mName.includes('PizzaCheese') ||
-              mName.includes('PizzaBasil');
-
-            if (isAccent) {
-              if (mName.includes('SesameBlack')) {
-                cm.color.set('#141010');
-                cm.roughness = 0.28;
-              } else if (mName.includes('SesameWhite')) {
-                cm.color.set('#FAF0CE');
-                cm.roughness = 0.34;
-              } else if (mName.includes('Beef')) {
-                cm.map = this.beefTex.map;
-                cm.bumpMap = this.beefTex.bumpMap;
-                cm.bumpScale = 0.028;
-                cm.color.set('#FFFFFF');
-                cm.roughness = 0.36;
-                if (hasVC) cm.vertexColors = true;
-              } else if (mName.includes('PepperGreen')) {
-                cm.color.set('#228422');
-                cm.roughness = 0.18;
-              } else if (mName.includes('Pepper')) {
-                cm.color.set('#DC1C0C');
-                cm.roughness = 0.16;
-              } else if (mName.includes('PizzaSauce')) {
-                cm.color.set('#BA1A0C');
-                cm.roughness = 0.22;
-              } else if (mName.includes('PizzaCheese')) {
-                cm.color.set('#FCE8B0');
-                cm.roughness = 0.26;
-              } else if (mName.includes('PizzaBasil')) {
-                cm.color.set('#1C781C');
-                cm.roughness = 0.32;
-              } else if (mName.includes('Herb')) {
-                cm.color.set('#1C741E');
-                cm.roughness = 0.32;
-              }
-              cm.needsUpdate = true;
-            } else if (mName.startsWith('Meshy_')) {
-              const isWetSeafood =
-                mName.includes('CaviarRoe') ||
-                mName.includes('Mussel') ||
-                mName.includes('SquidPearl');
-              if (isWetSeafood) {
-                const phys = new THREE.MeshPhysicalMaterial({
-                  name: cm.name,
-                  color: cm.color.clone(),
-                  map: cm.map,
-                  normalMap: cm.normalMap,
-                  roughnessMap: cm.roughnessMap,
-                  roughness: cm.roughness,
-                  metalness: cm.metalness,
-                  vertexColors: hasVC,
-                  clearcoat: 1.0,
-                  clearcoatRoughness: 0.04,
-                  ior: 1.48,
-                  reflectivity: 0.9,
-                });
-                cookHandles.push(attachMeshyPhotoCookShader(phys, dish.cookMethod));
-                return phys;
-              }
-              if (hasVC) cm.vertexColors = true;
-              cookHandles.push(attachMeshyPhotoCookShader(cm, dish.cookMethod));
-            } else if (texSet) {
-              if (hasVC) cm.vertexColors = true;
-              cookHandles.push(
-                attachDualCookShader(cm, texSet.rawMap, texSet.cookedMap, texSet.bumpMap, dish.cookMethod),
-              );
-            }
-            return cm;
-          });
-          mesh.material = Array.isArray(mesh.material) ? clonedMats : clonedMats[0];
-        }
-      });
-    };
-
-    const template = this.foodTemplates.get(dish.foodMeshName);
-    if (template) {
-      for (let i = 0; i < dish.pieceCount; i++) {
-        const clone = template.clone(true);
-        setupPieceMaterials(clone);
-        this.foodContainer.add(clone);
-        pieces.push(clone);
-      }
-    }
-
-    this.rig.foodPieces = pieces;
-    this.rig.cookUniforms = cookHandles;
-
     const r = this.rig;
     r.potBody.visible = dish.cookMethod === 'boil';
     r.potLid.visible = dish.cookMethod === 'boil';
@@ -1225,7 +935,7 @@ export class AinushaStage {
     r.plateBowl.visible = dish.plateMeshName === 'Plate_Bowl';
     r.plateFlat.visible = dish.plateMeshName === 'Plate_Flat';
     r.plateBoard.visible = dish.plateMeshName === 'Plate_Board';
-    r.bowlBrothDisc.visible = dish.cookMethod === 'kazan';
+    r.bowlBrothDisc.visible = r.plateBowl.visible;
     r.skilletButterCube.visible = false;
     r.skilletButterPool.visible = false;
 
@@ -1242,8 +952,9 @@ export class AinushaStage {
   }
 
   resetDragSpring() {
-    this.dragTargetX = 0;
-    this.dragTargetY = 0;
+    this.dragTargetX = this.dragOffsetX = this.dragVelX = 0;
+    this.dragTargetY = this.dragOffsetY = this.dragVelY = 0;
+    this.needsFrame = true;
   }
 
   start() {
@@ -1253,10 +964,12 @@ export class AinushaStage {
       this.rafId = requestAnimationFrame(tick);
       const dt = Math.min(0.05, (now - this.lastTime) / 1000);
       this.lastTime = now;
-      this.elapsed += dt;
+      if (this.paused && !this.needsFrame) return;
+      if (!this.paused) this.elapsed += dt;
       this.update(dt);
       this.renderer.render(this.scene, this.camera);
-      this.onAfterRenderCallback?.();
+      this.needsFrame = Math.abs(this.dragTargetX - this.dragOffsetX) + Math.abs(this.dragTargetY - this.dragOffsetY)
+        + Math.abs(this.dragVelX) + Math.abs(this.dragVelY) > .0003;
     };
     this.rafId = requestAnimationFrame(tick);
   }
@@ -1289,18 +1002,36 @@ export class AinushaStage {
     this.rimLight.position.set(this.camState.targetX + 3.8, 3.8, -4.6);
     this.sunShaft.position.set(this.camState.targetX - 1.25, 2.45, 0.95);
 
+    for (const [i, shadow] of this.contacts.entries()) {
+      const piece = this.rig.foodPieces[i];
+      const serving = piece.position.x > ZONE_X.table - 1.4;
+      const onStove = Math.abs(piece.position.x) < 1.31;
+      const support = serving ? .18 : this.currentDish.cookMethod === 'hearth' ? .36 : .28;
+      shadow.visible = piece.visible && (serving || onStove) && piece.position.y <= support + .02;
+      if (piece.visible && serving && this.rig.plateBowl.visible) shadow.visible = piece.position.y < .315;
+      if (!shadow.visible) continue;
+      shadow.position.copy(piece.position);
+      if (serving && this.rig.plateBowl.visible) {
+        shadow.position.y = this.rig.bowlBrothDisc.position.y + this.rig.tableGroup.position.y;
+      }
+      shadow.position.y += serving && this.rig.plateFlat.visible ? .006 : .001;
+      shadow.rotation.z = piece.rotation.y;
+      shadow.scale.copy(piece.scale);
+    }
+
     this.rig.flameUniforms.uTime.value = this.elapsed;
     this.rig.hearthUniforms.uTime.value = this.elapsed;
     this.rig.waterUniforms.uTime.value = this.elapsed;
-    this.rig.stoveSteam.update(dt, this.elapsed);
-    this.rig.tableSteam.update(dt, this.elapsed);
-    this.rig.teaSteam.update(dt, this.elapsed);
-    this.rig.burst.update(dt);
+    const elapsedStep = this.paused ? 0 : dt;
+    this.rig.stoveSteam.update(elapsedStep, this.elapsed);
+    this.rig.tableSteam.update(elapsedStep, this.elapsed);
+    this.rig.teaSteam.update(elapsedStep, this.elapsed);
+    this.rig.burst.update(elapsedStep);
 
     const heat = Math.max(this.rig.flameUniforms.uHeat.value, this.rig.hearthUniforms.uHeat.value);
     // Warm controlled burner light (never blows out skillet into orange wash!)
-    const lightGain = this.currentDish.cookMethod === 'skillet' ? 2.6 : 5.2;
-    this.rig.burnerLight.intensity = heat * (lightGain + Math.sin(this.elapsed * 19.0) * 0.45);
+    const lightGain = this.currentDish.cookMethod === 'skillet' ? .18 : .34;
+    this.rig.burnerLight.intensity = heat * (lightGain + Math.sin(this.elapsed * 19.0) * .025);
   }
 
   private bindPointerEvents() {
@@ -1308,6 +1039,7 @@ export class AinushaStage {
     dom.style.touchAction = 'none';
 
     const onDown = (e: PointerEvent) => {
+      dom.setPointerCapture(e.pointerId);
       this.pointerDown = true;
       this.lastPointerX = e.clientX;
       this.lastPointerY = e.clientY;
@@ -1318,25 +1050,22 @@ export class AinushaStage {
         const dy = (e.clientY - this.lastPointerY) / Math.max(320, this.container.clientHeight || window.innerHeight);
         this.lastPointerX = e.clientX;
         this.lastPointerY = e.clientY;
-        this.dragTargetX = Math.max(-0.65, Math.min(0.65, this.dragTargetX - dx * 1.65));
-        this.dragTargetY = Math.max(-0.35, Math.min(0.75, this.dragTargetY + dy * 1.2));
+        this.rotate(-dx * 4.6, dy * 3.4);
       }
     };
     const onUp = () => {
       this.pointerDown = false;
-      this.dragTargetX *= 0.25;
-      this.dragTargetY *= 0.25;
     };
 
     dom.addEventListener('pointerdown', onDown);
-    window.addEventListener('pointermove', onMove);
-    window.addEventListener('pointerup', onUp);
+    dom.addEventListener('pointermove', onMove);
+    dom.addEventListener('lostpointercapture', onUp);
 
     this.disposables.push({
       dispose: () => {
         dom.removeEventListener('pointerdown', onDown);
-        window.removeEventListener('pointermove', onMove);
-        window.removeEventListener('pointerup', onUp);
+        dom.removeEventListener('pointermove', onMove);
+        dom.removeEventListener('lostpointercapture', onUp);
       },
     });
   }
@@ -1346,6 +1075,7 @@ export class AinushaStage {
     const w = this.container.clientWidth || window.innerWidth;
     const h = Math.max(1, this.container.clientHeight || window.innerHeight);
     const aspect = w / h;
+    this.needsFrame = true;
     this.camera.fov = this.computeAdaptiveFov(aspect);
     this.camera.aspect = aspect;
     this.camera.updateProjectionMatrix();
@@ -1356,13 +1086,27 @@ export class AinushaStage {
   dispose() {
     this.disposed = true;
     cancelAnimationFrame(this.rafId);
-    window.removeEventListener('resize', this.handleResize);
     this.labelTextures.forEach((t) => t.dispose());
     this.rig?.stoveSteam.dispose();
     this.rig?.tableSteam.dispose();
     this.rig?.teaSteam.dispose();
     this.rig?.burst.dispose();
     this.disposables.forEach((d) => d.dispose());
+    this.surfaces.dispose();
+    const resources = new Set<THREE.BufferGeometry | THREE.Material | THREE.Texture>();
+    this.scene.traverse(mesh => {
+      if (!(mesh instanceof THREE.Mesh)) return;
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
+      resources.add(mesh.geometry);
+      for (const material of Array.isArray(mesh.material) ? mesh.material : [mesh.material]) {
+        resources.add(material);
+        for (const value of Object.values(material)) {
+          if (value instanceof THREE.Texture) resources.add(value);
+        }
+      }
+    });
+    resources.forEach(asset => asset.dispose());
+    this.sunLight.shadow.dispose();
     this.renderer.dispose();
     if (this.renderer.domElement.parentNode === this.container) {
       this.container.removeChild(this.renderer.domElement);

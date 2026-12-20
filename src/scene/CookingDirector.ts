@@ -4,8 +4,7 @@ import type { DishProduct, StageKey } from '../data/products';
 import { ZONE_X, type AinushaStage } from './AinushaStage';
 
 export interface DirectorCallbacks {
-  onStageChange: (stage: StageKey) => void;
-  onProgress: (progress01: number, phaseText: string, stepIndex: number) => void;
+  onProgress: (progress: number, stepIndex: number) => void;
   onComplete: () => void;
 }
 
@@ -33,195 +32,91 @@ const CAMERA_VANTAGES: Record<
   },
   cook: {
     posX: ZONE_X.stove + 0.16,
-    posY: 2.20,
-    posZ: 4.18,
+    posY: 3.17,
+    posZ: 2.34,
     targetX: ZONE_X.stove,
-    targetY: 0.74,
+    targetY: 0.40,
     targetZ: 0.0,
   },
   plated: {
     posX: ZONE_X.table - 0.06,
-    posY: 2.28,
-    posZ: 3.92,
-    targetX: ZONE_X.table + 0.05,
-    targetY: 0.34,
+    posY: 2.88,
+    posZ: 2.42,
+    targetX: ZONE_X.table,
+    targetY: 0.29,
     targetZ: 0.0,
   },
 };
 
-/**
- * Mathematically verified ZERO-COLLISION stove layout per dish (calibrated to exact Blender 5.3 bounds!).
- */
-export function getCookTargets(dish: DishProduct): TargetLayout[] {
+// Heights are the contact planes of the skillet, roasting tray, cutting board
+// and dishes, including the local offsets of the imported objects.
+function arrange(dish: DishProduct, plated: boolean): TargetLayout[] {
+  const kind = dish.foodMeshName;
   const n = dish.pieceCount;
-  const mul = dish.pieceScale ?? 1;
-  const targets: TargetLayout[] = [];
-  const baseY =
-    dish.cookMethod === 'boil'
-      ? 1.06
-      : dish.cookMethod === 'steam'
-        ? 1.24
-        : dish.cookMethod === 'skillet'
-          ? 0.245
-          : dish.cookMethod === 'hearth'
-            ? 0.35
-            : dish.cookMethod === 'board'
-              ? 0.30
-              : 0.72;
-
-  if (n <= 1) {
-    return [{ x: ZONE_X.stove, y: baseY, z: 0, ry: 0.14, scale: 1.04 * mul }];
+  const origin = plated ? ZONE_X.table : ZONE_X.stove;
+  const pan = { skillet: .235, hearth: .354, board: .28, boil: 1.06, steam: 1.24, kazan: .808 };
+  const base = plated
+    ? dish.plateMeshName === 'Plate_Board' ? .162 : dish.plateMeshName === 'Plate_Bowl' ? .215 : .114
+    : pan[dish.cookMethod];
+  function place(x: number, z: number, ry: number, scale = 1, rise = 0): TargetLayout {
+    return {x: origin + x, z, y: base + rise, ry, scale: scale * (dish.pieceScale ?? 1)};
   }
 
-  if (n <= 4) {
-    const spots: Array<[number, number]> = [
-      [-0.36, -0.34],
-      [0.36, -0.34],
-      [-0.36, 0.34],
-      [0.36, 0.34],
-    ];
-    for (let i = 0; i < n; i++) {
-      const [ox, oz] = spots[i % spots.length];
-      targets.push({ x: ZONE_X.stove + ox, y: baseY, z: oz, ry: i * 0.65, scale: 0.88 * mul });
-    }
-    return targets;
-  }
-
-  if (n <= 7) {
-    const outerCount = n - 1;
-    targets.push({ x: ZONE_X.stove, y: baseY, z: 0, ry: 0.2, scale: 0.82 * mul });
-    for (let k = 0; k < outerCount; k++) {
-      const a = (k / outerCount) * Math.PI * 2;
-      targets.push({
-        x: ZONE_X.stove + Math.cos(a) * 0.66,
-        y: baseY,
-        z: Math.sin(a) * 0.66,
-        ry: a + 0.5,
-        scale: 0.80 * mul,
-      });
-    }
-    return targets;
-  }
-
-  const ring1 = Math.min(8, Math.max(4, n - 4));
-  for (let i = 0; i < n; i++) {
-    if (i < ring1) {
-      const ang = (i / ring1) * Math.PI * 2 + 0.2;
-      targets.push({
-        x: ZONE_X.stove + Math.cos(ang) * 0.58,
-        y: baseY + (i % 2) * 0.015,
-        z: Math.sin(ang) * 0.58,
-        ry: ang + Math.PI * 0.4,
-        scale: 0.80 * mul,
-      });
-    } else {
-      const rem = i - ring1;
-      const remLen = Math.max(1, n - ring1);
-      const ang = (rem / remLen) * Math.PI * 2 + 0.55;
-      const rad = remLen === 1 ? 0 : 0.28;
-      targets.push({
-        x: ZONE_X.stove + Math.cos(ang) * rad,
-        y: baseY + 0.06,
-        z: Math.sin(ang) * rad,
-        ry: ang + 0.8,
-        scale: 0.82 * mul,
-      });
-    }
-  }
-  return targets;
-}
-
-export function getPlatedTargets(dish: DishProduct): TargetLayout[] {
-  const n = dish.pieceCount;
-  const mul = dish.pieceScale ?? 1;
-  const cx = ZONE_X.table;
-  const targets: TargetLayout[] = [];
-  const plateY = dish.plateMeshName === 'Plate_Board' ? 0.16 : dish.plateMeshName === 'Plate_Bowl' ? 0.21 : 0.115;
-
-  if (n <= 1) {
-    return [{ x: cx, y: plateY + 0.01, z: 0.0, ry: 0.24, scale: 1.06 * mul }];
-  }
-
-  if (n <= 4) {
-    const spots: Array<[number, number, number]> = [
-      [-0.34, -0.32, 0.25],
-      [0.34, -0.32, -0.22],
-      [-0.34, 0.32, 0.18],
-      [0.34, 0.32, -0.30],
-    ];
-    for (let i = 0; i < n; i++) {
-      const [ox, oz, ry] = spots[i % spots.length];
-      targets.push({ x: cx + ox, y: plateY, z: oz, ry, scale: 0.90 * mul });
-    }
-    return targets;
-  }
-
-  if (n <= 7) {
-    if (mul < 0.65) {
-      for (let i = 0; i < n; i++) {
-        const t = i / Math.max(1, n - 1) - 0.5;
-        targets.push({ x: cx + t * 0.95, y: plateY, z: ((i % 2) - 0.5) * 0.24, ry: 0.22 + (i % 2) * 0.12, scale: 0.96 * mul });
+  return Array.from({length: n}, (_, i) => {
+    const odd = i % 2, column = odd ? 1 : -1;
+    const jitter = Math.sin(5.3 * i + .3);
+    const tilt = plated ? .18 : -.06;
+    switch (kind) {
+      case 'Seafood_WholeFish':
+        return place(0, .02, plated ? .24 : -.085, plated ? 1.035 : .98);
+      case 'Seafood_Capelin':
+        return place(jitter * .06, (i - 2) * .305, .10 + .04 * jitter, 1.05 + .055 * jitter);
+      case 'Seafood_SalmonFillet': {
+        // Five thin cuts in three staggered rows, leaving space for citrus.
+        const z = (Math.floor(i / 2) - 1) * .46;
+        return place(i === 4 ? -.16 : column * .426 + z * .09, z, tilt + .045 * jitter, plated ? .92 : .87);
       }
-      return targets;
+      case 'Seafood_Steak':
+        return place(column * .437 + (i > 1 ? .045 : -.045), (i < 2 ? -.30 : .30) - column * .054,
+          .13 + .072 * jitter, plated ? 1 : .92);
+      case 'Seafood_Herring':
+        return place(column * .32 + .04 * jitter, (Math.floor(i / 2) - 1.5) * .348, .10 + jitter * .04);
+      case 'Seafood_Gyoza': {
+        const a = i * Math.PI * 2 / n + (plated ? .28 : .05);
+        const radius = plated ? .69 : .66;
+        return place(radius * Math.cos(a), radius * Math.sin(a), -a + Math.PI / 2 + .065 * jitter, .94);
+      }
     }
-    const outerCount = n - 1;
-    const rad = dish.plateMeshName === 'Plate_Bowl' ? 0.48 : outerCount === 4 ? 0.60 : 0.68;
-    targets.push({ x: cx, y: plateY, z: 0.0, ry: 0.18, scale: 0.84 * mul });
-    for (let k = 0; k < outerCount; k++) {
-      const a = (k / outerCount) * Math.PI * 2;
-      targets.push({
-        x: cx + Math.cos(a) * rad,
-        y: plateY,
-        z: Math.sin(a) * rad,
-        ry: a + Math.PI * 0.45,
-        scale: 0.82 * mul,
-      });
+    if (n <= 7) {
+      const ring = n - 1;
+      if (!i) return place(0, 0, tilt - .19, 1.015);
+      const angle = (i - 1) * Math.PI * 2 / ring + (plated ? .38 : -.18);
+      const r = (n === 5 ? .588 : .625) + jitter * .018;
+      return place(Math.cos(angle) * r, Math.sin(angle) * r, .55 - angle + jitter * .26, .98 + .031 * jitter);
     }
-    return targets;
-  }
-
-  const ring1 = Math.min(7, n - 1);
-  const ring2 = n - ring1;
-  for (let i = 0; i < n; i++) {
-    if (i < ring1) {
-      const ang = (i / ring1) * Math.PI * 2 + 0.18;
-      targets.push({
-        x: cx + Math.cos(ang) * 0.54,
-        y: plateY,
-        z: Math.sin(ang) * 0.54,
-        ry: ang + 1.0,
-        rx: 0.04,
-        scale: 0.84 * mul,
-      });
-    } else {
-      const k = i - ring1;
-      const ang = (k / Math.max(1, ring2)) * Math.PI * 2 + 0.5;
-      const rad = ring2 <= 1 ? 0 : 0.25;
-      targets.push({
-        x: cx + Math.cos(ang) * rad,
-        y: plateY + 0.10,
-        z: Math.sin(ang) * rad,
-        ry: ang - 0.4,
-        rx: 0.05,
-        scale: 0.84 * mul,
-      });
-    }
-  }
-  return targets;
+    const inner = i >= 7;
+    const a = inner ? (i - 7) * Math.PI * 2 / (n - 7) + .43 : i * Math.PI * 2 / 7 + .17;
+    const r = inner ? .235 : plated && dish.plateMeshName === 'Plate_Bowl' ? .568 : .665;
+    const inSauce = plated && dish.cookMethod === 'kazan';
+    return place(r * Math.cos(a), r * Math.sin(a), .54 - a + jitter * .91, .90 + .045 * jitter,
+      (inSauce ? .047 : 0) + (inner && plated ? .014 : 0));
+  });
 }
 
-/**
- * RECIPE-DRIVEN AUTOMATIC 3D COOKING DIRECTOR!
- * Plays all 4 synchronized recipe steps automatically with clear timing so visitors can read every recipe
- * instruction & 3D on-screen callout label as the glossy @ainushaa.kz pack opens, food cooks & visibly
- * transforms in color/texture, and finishes with surface-snapped botanical garnishes on the dining table!
- */
+export function getCookTargets(dish: DishProduct) {
+  return arrange(dish, false);
+}
+
+export function getPlatedTargets(dish: DishProduct) {
+  return arrange(dish, true);
+}
+
 export class CookingDirector {
   private readonly stage: AinushaStage;
   private readonly callbacks: DirectorCallbacks;
   private activeTl: gsap.core.Timeline | null = null;
   private currentDish: DishProduct | null = null;
-  reducedMotion = false;
+  private seeking = false;
 
   constructor(stage: AinushaStage, callbacks: DirectorCallbacks) {
     this.stage = stage;
@@ -234,6 +129,7 @@ export class CookingDirector {
       this.activeTl = null;
     }
     gsap.killTweensOf(this.stage.camState);
+    if (this.stage.rig) gsap.killTweensOf(this.stage.rig.waterUniforms.uSplash);
   }
 
   private setCookUniform(value: number) {
@@ -249,6 +145,7 @@ export class CookingDirector {
 
   jumpToRecipeStep(dish: DishProduct, stepIndex: number) {
     this.killActive();
+    this.stage.setPaused(true);
     if (this.currentDish?.id !== dish.id) {
       this.stage.equipDish(dish);
       this.currentDish = dish;
@@ -323,26 +220,35 @@ export class CookingDirector {
     }
 
     Object.assign(this.stage.camState, CAMERA_VANTAGES[stageKey]);
-    this.callbacks.onStageChange(stageKey);
     const progressVal = clampedIdx === 0 ? 0.08 : clampedIdx === 1 ? 0.36 : clampedIdx === 2 ? 0.68 : 1.0;
-    this.callbacks.onProgress(progressVal, step.title, clampedIdx);
+    this.callbacks.onProgress(progressVal, clampedIdx);
   }
 
-  playFromStep(dish: DishProduct, stepIndex: number) {
-    const stepTimes = [0, 1.72, 3.45, 6.60];
-    const t = stepTimes[Math.max(0, Math.min(3, stepIndex))];
-    this.playFullCookingFilm(dish, true);
-    this.activeTl?.play(t);
+  pause() {
+    this.activeTl?.pause();
+    this.stage.setPaused(true);
   }
 
-  playFullCookingFilm(dish: DishProduct, forcePlay = false) {
-    this.killActive();
-    if (this.reducedMotion && !forcePlay) {
-      this.jumpToRecipeStep(dish, 3);
-      this.callbacks.onComplete();
+  resume(dish: DishProduct, stepIndex: number) {
+    if (this.activeTl?.paused()) {
+      this.activeTl.resume();
+      this.stage.setPaused(false);
       return;
     }
+    this.playFullCookingFilm(dish);
+    // Seek to a settled pose. Flight paths are calculated in onUpdate, so
+    // seeking must run those callbacks without replaying one-shot effects.
+    const time = [0, 3.03, 5.84, 0][stepIndex] ?? 0;
+    if (time) {
+      this.seeking = true;
+      this.activeTl?.seek(time, false);
+      this.seeking = false;
+    }
+  }
 
+  playFullCookingFilm(dish: DishProduct) {
+    this.killActive();
+    this.stage.setPaused(false);
     if (this.currentDish?.id !== dish.id) {
       this.stage.equipDish(dish);
       this.currentDish = dish;
@@ -384,27 +290,25 @@ export class CookingDirector {
       p.scale.setScalar(0.42);
     });
 
-    // ~9.2s comfortable recipe-paced film so every single one of the 4 recipe captions is clearly readable!
+    // Timeline cues are in scene seconds. The player slows them down for reading.
     const tl = gsap.timeline({
       onUpdate: () => {
         const t = tl.time();
         const dur = tl.duration() || 1;
         const p = Math.min(1, t / dur);
         const stepIdx = t < 1.85 ? 0 : t < 3.85 ? 1 : t < 6.65 ? 2 : 3;
-        const step = dish.recipe.steps[stepIdx];
-        this.callbacks.onProgress(p, step.title, stepIdx);
+        this.callbacks.onProgress(p, stepIdx);
       },
       onComplete: () => {
-        this.callbacks.onStageChange('plated');
+        this.stage.setPaused(true);
         this.callbacks.onComplete();
       },
     });
-    this.activeTl = tl;
+    this.activeTl = tl.timeScale(.74);
 
     // ------------------------------------------------------------------
     // STEP 1 (0.0s .. 1.85s): OPEN AUTHENTIC GLOSSY @AINUSHAA.KZ POUCH
     // ------------------------------------------------------------------
-    this.callbacks.onStageChange('pack');
     Object.assign(this.stage.camState, CAMERA_VANTAGES.pack);
 
     // Pause briefly on the vibrant retail pouch so visitor sees the brand & reads Step 1!
@@ -418,7 +322,7 @@ export class CookingDirector {
       1.10,
     );
     tl.set(r.pouchTearStrip, { visible: false }, 1.60);
-    tl.call(() => r.burst.emit(new THREE.Vector3(ZONE_X.pack, 1.98, 0.08), 'frost'), undefined, 1.16);
+    tl.call(() => !this.seeking && r.burst.emit(new THREE.Vector3(ZONE_X.pack, 1.98, 0.08), 'frost'), undefined, 1.16);
 
     tl.to(r.pouchGroup.rotation, { z: -0.42, x: 0.08, duration: 0.48, ease: 'power3.out' }, 1.32);
     tl.to(r.pouchGroup.position, { y: 0.36, x: ZONE_X.pack + 0.35, duration: 0.48, ease: 'power3.out' }, 1.32);
@@ -483,6 +387,7 @@ export class CookingDirector {
 
       if (idx === 0 || idx === Math.floor(r.foodPieces.length / 2)) {
         tl.call(() => {
+          if (this.seeking) return;
           if (dish.cookMethod === 'boil' || dish.cookMethod === 'kazan') {
             r.burst.emit(new THREE.Vector3(target.x, target.y + 0.08, target.z), 'splash');
             gsap.fromTo(r.waterUniforms.uSplash, { value: 1.0 }, { value: 0.0, duration: 0.85, ease: 'power2.out' });
@@ -499,7 +404,6 @@ export class CookingDirector {
     // ------------------------------------------------------------------
     // STEP 3 (3.85s .. 6.65s): VISIBLE RAW -> GOLDEN COOKED TRANSFORMATION!
     // ------------------------------------------------------------------
-    tl.call(() => this.callbacks.onStageChange('cook'), undefined, 2.95);
 
     tl.to(
       cookProxy,
@@ -535,11 +439,11 @@ export class CookingDirector {
       r.foodPieces.forEach((p, idx) => {
         const t = cookTargets[idx] ?? cookTargets[0];
         const flipAt = 4.45 + idx * 0.085;
-        tl.to(p.position, { y: t.y + 0.92, duration: 0.28, ease: 'power2.out' }, flipAt);
+        tl.to(p.position, { y: t.y + 0.41, duration: 0.28, ease: 'power2.out' }, flipAt);
         tl.to(p.position, { y: t.y, duration: 0.26, ease: 'power2.in' }, flipAt + 0.28);
         tl.to(p.rotation, { x: Math.PI * 2, duration: 0.52, ease: 'power2.inOut' }, flipAt);
         if (idx === 0 || idx === 2) {
-          tl.call(() => r.burst.emit(new THREE.Vector3(t.x, t.y + 0.05, t.z), 'sizzle'), undefined, flipAt + 0.52);
+          tl.call(() => !this.seeking && r.burst.emit(new THREE.Vector3(t.x, t.y + 0.05, t.z), 'sizzle'), undefined, flipAt + 0.52);
         }
       });
     } else if (dish.cookMethod === 'hearth') {
@@ -556,10 +460,10 @@ export class CookingDirector {
         const liftAt = 3.55 + idx * 0.12;
         tl.to(p.position, { y: t.y + 0.14, duration: 0.45, ease: 'power2.out' }, liftAt);
         tl.to(p.position, { y: t.y, duration: 0.42, ease: 'power2.inOut' }, liftAt + 0.48);
-        tl.to(p.rotation, { y: t.ry + 0.55, duration: 1.15, ease: 'sine.inOut' }, liftAt);
+        tl.to(p.rotation, { y: t.ry + 0.10, duration: 1.15, ease: 'sine.inOut' }, liftAt);
         tl.to(p.scale, { x: t.scale * 1.06, y: t.scale * 1.06, z: t.scale * 1.06, duration: 1.1, ease: 'power2.out' }, liftAt);
       });
-      tl.call(() => r.burst.emit(new THREE.Vector3(ZONE_X.stove, 0.56, 0.0), 'frost'), undefined, 4.60);
+      tl.call(() => !this.seeking && r.burst.emit(new THREE.Vector3(ZONE_X.stove, 0.56, 0.0), 'frost'), undefined, 4.60);
     }
 
     // ------------------------------------------------------------------
@@ -607,24 +511,13 @@ export class CookingDirector {
     });
 
     const garnishAt = 7.95;
-    tl.call(() => this.animateGarnishDrop(dish), undefined, garnishAt);
+    tl.call(() => this.stage.placeSurfaceSnappedGarnishes(dish, r.foodPieces), undefined, garnishAt);
+    tl.fromTo(r.dynamicGarnishGroup.position, { y: .22 },
+      { y: 0, duration: .34, ease: 'power2.out', immediateRender: false }, garnishAt);
     if (dish.cookMethod !== 'board') {
       tl.to(r.tableSteam, { intensity: 0.55, duration: 0.8 }, garnishAt + 0.08);
     }
     tl.to({}, { duration: 1.1 }, garnishAt + 0.15);
-  }
-
-  private animateGarnishDrop(dish: DishProduct) {
-    this.stage.placeSurfaceSnappedGarnishes(dish, this.stage.rig.foodPieces);
-    const items = this.stage.rig.dynamicGarnishGroup.children;
-    items.forEach((item, i) => {
-      const targetY = item.position.y;
-      gsap.fromTo(
-        item.position,
-        { y: targetY + 0.42 },
-        { y: targetY, duration: 0.36, delay: Math.min(0.28, i * 0.03), ease: 'power3.out' },
-      );
-    });
   }
 
   dispose() {

@@ -17,9 +17,10 @@ const CookingTheater = lazy(async () => {
     return { default: (await import('./ui/CookingTheater')).CookingTheater };
   } catch {
     return {
-      default: ({onClose}: {onClose: () => void}) => (
+      default: ({onClose, onTextRecipe}: {onClose: () => void; onTextRecipe: () => void}) => (
         <Modal close={onClose} label="3D недоступно" variant="loading">
-          <p role="alert">Не удалось загрузить 3D. Закройте окно, чтобы посмотреть текстовый рецепт.</p>
+          <p role="alert">Не удалось загрузить 3D.</p>
+          <button className="button primary" onClick={onTextRecipe}>Читать рецепт</button>
         </Modal>
       ),
     };
@@ -100,9 +101,18 @@ export function App() {
 
   const close = () => setPanel(null);
   function cook(dish: DishProduct) {
-    close();
     setRecipe(dish);
     setCooking({dish, stage: null});
+  }
+
+  function closeCooking() {
+    setCooking(null);
+    const url = new URL(location.href);
+    if (url.searchParams.has('3d')) {
+      url.searchParams.delete('3d');
+      url.searchParams.delete('stage');
+      history.replaceState(history.state, '', url);
+    }
   }
 
   function showSection(id: string) {
@@ -245,7 +255,7 @@ export function App() {
           <Cart order={order} close={close} change={change}/>
         </Modal>
       )}
-      {panel && typeof panel === 'object' && (
+      {!cooking && panel && typeof panel === 'object' && (
         <Modal close={close} label={panel.name} variant="detail">
           <ProductDetails dish={panel} change={change} count={basket[panel.id] ?? 0} cook={() => cook(panel)}
             openCart={() => setPanel('cart')} openRecipe={() => {setRecipe(panel); showSection('recipes');}}/>
@@ -253,12 +263,15 @@ export function App() {
       )}
       {cooking && (
         <Suspense fallback={
-          <Modal close={() => setCooking(null)} label="Загрузка" variant="loading">
+          <Modal close={closeCooking} label="Загрузка" variant="loading">
             <p role="status">Загружаем 3D-рецепт…</p>
           </Modal>
         }>
           <CookingTheater dish={cooking.dish} initialStage={cooking.stage} reducedMotion={reducedMotion}
-            onClose={() => setCooking(null)} onFindShop={() => showSection('visit')}/>
+            onClose={closeCooking}
+            onProduct={() => {closeCooking(); setPanel(cooking.dish);}}
+            onTextRecipe={() => {closeCooking(); showSection('recipes');}}
+            onFindShop={() => {closeCooking(); showSection('visit');}}/>
         </Suspense>
       )}
     </>

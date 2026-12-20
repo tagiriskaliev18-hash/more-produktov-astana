@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import type { CookMethod } from '../data/products';
 
 /**
  * Vivid Gas Burner Flame Ring — visible blue gas core with flickering warm amber tips.
@@ -123,11 +122,11 @@ export function createBoilingWaterMesh(radius = 1.07): {
         vec2 uv = (vUv - 0.5) * 2.0;
         float r = length(uv);
         vec3 waterCol = mix(vec3(0.45, 0.62, 0.68), vec3(0.72, 0.82, 0.85), smoothstep(0.25, 0.95, r));
-        vec3 crimsonBroth = mix(vec3(0.48, 0.08, 0.02), vec3(0.78, 0.20, 0.04), smoothstep(0.1, 0.9, r));
+        vec3 cream = mix(vec3(0.90, 0.71, 0.43), vec3(0.98, 0.89, 0.74), smoothstep(0.1, 0.9, r));
         vec3 goldenSorpa = mix(vec3(0.76, 0.50, 0.12), vec3(0.92, 0.70, 0.24), smoothstep(0.1, 0.9, r));
 
         vec3 base = waterCol;
-        if (uBrothMode > 0.5 && uBrothMode < 1.5) base = crimsonBroth;
+        if (uBrothMode > 0.5 && uBrothMode < 1.5) base = cream;
         else if (uBrothMode >= 1.5) base = goldenSorpa;
 
         float n1 = noise(uv * 7.5 + vec2(uTime * 0.9, -uTime * 1.1));
@@ -335,183 +334,4 @@ export class BurstParticles {
 
 export interface CookUniformHandle {
   uCook: { value: number };
-}
-
-/**
- * HIGH-CONTRAST DUAL-TEXTURE RAW -> COOKED CULINARY PBR SHADER (ZERO MOBILE FPS COST!)
- * - Morphs smoothly from matte flour-dusted raw frozen dough (uCook = 0) into deeply detailed,
- *   high-contrast caramelized/flaky/butter-glazed cooked food (uCook = 1).
- * - Adds micro-contrast curve + warm culinary subsurface scatter + directional butter/oil sheen
- *   so steamed pleats, seared syrniki crusts & crispy samsa layers POP cleanly on iPhone & desktop!
- */
-export function attachDualCookShader(
-  material: THREE.MeshStandardMaterial,
-  rawMap: THREE.Texture,
-  cookedMap: THREE.Texture,
-  bumpMap: THREE.Texture,
-  method: CookMethod,
-): CookUniformHandle {
-  const handle: CookUniformHandle = { uCook: { value: 0 } };
-  material.map = rawMap;
-  material.bumpMap = bumpMap;
-  material.bumpScale = method === 'skillet' || method === 'hearth' ? 0.036 : 0.018;
-  material.color.set('#FFFFFF');
-
-  const isSear = method === 'skillet' ? 1.0 : method === 'hearth' ? 2.0 : method === 'kazan' ? 3.0 : 0.0;
-
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uCook = handle.uCook;
-    shader.uniforms.uCookedMap = { value: cookedMap };
-    shader.uniforms.uCookMode = { value: isSear };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying vec3 vObjNormal;\nvarying vec2 vFoodUv;\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNorm;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vObjNormal = normalize(normal);
-        vFoodUv = uv;
-        vec4 wp = modelMatrix * vec4(transformed, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * normal);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uCook;
-        uniform sampler2D uCookedMap;
-        uniform float uCookMode;
-        varying vec3 vObjNormal;
-        varying vec2 vFoodUv;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;`,
-      )
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        vec4 cookedSample = texture2D(uCookedMap, vFoodUv);
-        float cT = smoothstep(0.04, 0.98, uCook);
-        if (uCookMode > 0.5 && uCookMode < 1.5) {
-          // SYRNIKI: warm creamy-gold cottage-cheese sides + rich caramelized seared top crust!
-          float flatFace = smoothstep(0.20, 0.68, abs(vObjNormal.y));
-          vec3 warmSide = mix(diffuseColor.rgb, vec3(0.76, 0.56, 0.24), cT * 0.86);
-          diffuseColor.rgb = mix(warmSide, cookedSample.rgb, cT * flatFace);
-        } else {
-          diffuseColor.rgb = mix(diffuseColor.rgb, cookedSample.rgb, cT);
-        }
-        // Crisp editorial micro-contrast, rich chroma & subtle Maillard glaze for AgX tone mapping
-        vec3 centered = diffuseColor.rgb - vec3(0.47);
-        diffuseColor.rgb = clamp(vec3(0.47) + centered * (1.0 + 0.24 * cT), 0.0, 1.0);
-        float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        diffuseColor.rgb = clamp(mix(vec3(luma), diffuseColor.rgb, 1.0 + 0.34 * cT) * mix(vec3(1.0), vec3(1.04, 0.96, 0.84), cT * 0.45), 0.0, 1.0);`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        float rawRough = 0.95;
-        // Syrniki: velvety seared crust (0.42); Samsa: flaky satin-gloss egg wash (0.28);
-        // Boiled/steamed buttered dough: soft warm butter sheen (0.26 — NEVER wet plastic!)
-        float cookedRough = (uCookMode > 0.5 && uCookMode < 1.5) ? 0.42
-                          : (uCookMode > 1.5 && uCookMode < 2.5) ? 0.28
-                          : (uCookMode > 2.5) ? 0.18
-                          : 0.26;
-        roughnessFactor = mix(rawRough, cookedRough, smoothstep(0.12, 0.95, uCook));`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        // Warm culinary subsurface translucency (thin steamed dough & golden baked edges!)
-        vec3 viewDirW = normalize(cameraPosition - vWorldPos);
-        vec3 nW = normalize(vWorldNorm);
-        vec3 sunDirW = normalize(vec3(-0.54, 0.62, 0.56));
-        float rimF = pow(1.0 - max(0.0, dot(viewDirW, nW)), 2.8);
-        float backScatter = pow(max(0.0, dot(viewDirW, -sunDirW) * 0.5 + 0.5), 2.0) * (0.28 + 0.72 * rimF);
-        vec3 sssTint = (uCookMode > 1.5 && uCookMode < 2.5) ? vec3(0.32, 0.20, 0.06)
-                     : (uCookMode > 2.5) ? vec3(0.36, 0.16, 0.04)
-                     : vec3(0.28, 0.21, 0.08);
-        totalEmissiveRadiance += sssTint * backScatter * smoothstep(0.18, 1.0, uCook) * 0.16;`,
-      );
-  };
-  material.customProgramCacheKey = () => `ainusha-dual-cook-v6-vivid-${method}`;
-  material.needsUpdate = true;
-  return handle;
-}
-
-/**
- * PHOTOREALISTIC MESHY-TEXTURE COOKING SHADER (PRESERVES REAL AI PHOTO-SCAN ALBEDO!)
- * - Raw state (uCook = 0): slight frozen frost/flour desaturation & matte frosted roughness (0.90)
- * - Cooked state (uCook = 1): full vibrant rich Meshy photo-scan albedo + warm Maillard caramelization
- *   (deepened golden contrast, juicy butter/oil gloss ~0.26, gentle warm culinary rim SSS).
- */
-export function attachMeshyPhotoCookShader(
-  material: THREE.MeshStandardMaterial,
-  method: CookMethod,
-): CookUniformHandle {
-  const handle: CookUniformHandle = { uCook: { value: 0 } };
-  const isBakeOrSear = method === 'skillet' || method === 'hearth';
-  const cookedRough = method === 'kazan' ? 0.16 : isBakeOrSear ? 0.22 : 0.18;
-
-  material.onBeforeCompile = (shader) => {
-    shader.uniforms.uCook = handle.uCook;
-    shader.uniforms.uCookedRough = { value: cookedRough };
-    shader.uniforms.uBakeMode = { value: isBakeOrSear ? 1.0 : 0.0 };
-
-    shader.vertexShader = shader.vertexShader
-      .replace(
-        '#include <common>',
-        `#include <common>\nvarying vec3 vWorldPos;\nvarying vec3 vWorldNorm;`,
-      )
-      .replace(
-        '#include <begin_vertex>',
-        `#include <begin_vertex>
-        vec4 wp = modelMatrix * vec4(transformed, 1.0);
-        vWorldPos = wp.xyz;
-        vWorldNorm = normalize(mat3(modelMatrix) * normal);`,
-      );
-
-    shader.fragmentShader = shader.fragmentShader
-      .replace(
-        '#include <common>',
-        `#include <common>
-        uniform float uCook;
-        uniform float uCookedRough;
-        uniform float uBakeMode;
-        varying vec3 vWorldPos;
-        varying vec3 vWorldNorm;`,
-      )
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        float cT = smoothstep(0.05, 0.96, uCook);
-        // Frozen/raw flour veil at uCook=0 -> full appetizing photo scan + golden Maillard richness at uCook=1
-        float luma = dot(diffuseColor.rgb, vec3(0.299, 0.587, 0.114));
-        vec3 frosted = mix(vec3(luma), diffuseColor.rgb, 0.85) * 1.04;
-        vec3 cookedBase = clamp((diffuseColor.rgb - vec3(0.46)) * 1.26 + vec3(0.46), 0.0, 1.0);
-        float cookedLuma = dot(cookedBase, vec3(0.299, 0.587, 0.114));
-        vec3 cooked = clamp(mix(vec3(cookedLuma), cookedBase, 1.36) * mix(vec3(1.03, 0.99, 0.95), vec3(1.08, 0.94, 0.78), uBakeMode), 0.0, 1.0);
-        diffuseColor.rgb = mix(frosted, cooked, cT);`,
-      )
-      .replace(
-        '#include <roughnessmap_fragment>',
-        `#include <roughnessmap_fragment>
-        roughnessFactor = mix(0.88, uCookedRough, smoothstep(0.10, 0.95, uCook));`,
-      )
-      .replace(
-        '#include <emissivemap_fragment>',
-        `#include <emissivemap_fragment>
-        vec3 viewDirW = normalize(cameraPosition - vWorldPos);
-        vec3 nW = normalize(vWorldNorm);
-        float rimF = pow(1.0 - max(0.0, dot(viewDirW, nW)), 2.8);
-        vec3 sssTint = mix(vec3(0.26, 0.19, 0.08), vec3(0.32, 0.17, 0.05), uBakeMode);
-        totalEmissiveRadiance += sssTint * (0.20 + 0.80 * rimF) * smoothstep(0.22, 1.0, uCook) * 0.12;`,
-      );
-  };
-  material.customProgramCacheKey = () => `ainusha-meshy-cook-v6-vivid-${method}`;
-  material.needsUpdate = true;
-  return handle;
 }

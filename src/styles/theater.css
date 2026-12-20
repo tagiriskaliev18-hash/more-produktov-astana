@@ -1,676 +1,219 @@
-/* ================================================================
-   SUNLIT AUTOMATIC 3D COOKING THEATER MODAL
-   ================================================================ */
 .theater-backdrop {
-  width: 100%;
+  width: min(1180px, 95vw);
+  height: min(710px, 92dvh);
   max-width: none;
-  height: 100dvh;
   max-height: none;
-  border-radius: 0;
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  overscroll-behavior: contain;
-  background: transparent;
+  margin: auto;
+  overflow: hidden;
+  background: var(--page);
+  box-shadow: 0 32px 90px #0e182b44;
 }
-
 .theater-frame {
   position: relative;
-  width: min(1220px, 100%);
-  height: min(780px, 92dvh);
-  border-radius: 26px;
-  overflow: hidden;
-  background: #f7efe3;
-  box-shadow: 0 32px 80px rgba(20, 12, 6, 0.34);
-  border: 1px solid rgba(255, 255, 255, 0.65);
-  animation: enter 320ms var(--ease-editorial) both;
-}
-
-.theater-canvas-host {
-  position: absolute;
-  inset: 0;
-  width: 100%;
   height: 100%;
-  cursor: grab;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) clamp(380px, 36%, 435px);
 }
-
-.theater-canvas-host:active {
-  cursor: grabbing;
+.theater-viewport { position: relative; min-height: 0; overflow: hidden; background: #ede4d9; }
+.theater-canvas-host { position: absolute; inset: 0; cursor: grab; }
+.theater-canvas-host canvas { display: block; }
+.theater-canvas-host:active { cursor: grabbing; }
+.theater-canvas-host:focus-visible { outline-offset: -4px; }
+.theater-top, .theater-tools {
+  position: absolute;
+  left: 18px;
+  right: 18px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
 }
-
+.theater-top { top: 18px; }
+.theater-tools { bottom: 20px; }
+.theater-top button, .theater-tools button, .theater-hint, .theater-order > * {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  gap: 8px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 40px;
+  font-size: 14px;
+  font-weight: 750;
+  line-height: 1.25;
+}
+.theater-top button, .theater-tools button {
+  background: rgba(255, 255, 255, .96);
+  box-shadow: 0 3px 18px #0002;
+  pointer-events: auto;
+}
+.theater-hint, .theater-tools .theater-play {
+  background: #101d23cf;
+  color: white;
+  padding-inline: 17px;
+  backdrop-filter: blur(8px);
+}
+.theater-hint { margin-right: auto; font-size: 13px; font-weight: 650; }
+.theater-recipe-toggle { padding-inline: 17px; }
+.theater-recipe-toggle[aria-expanded=true] { background: var(--brand-red); color: white; }
+.theater-reset { margin-left: auto; }
+.theater-progress-track { position: absolute; inset: auto 0 0; height: 4px; background: #18191440; }
+.theater-progress-fill { background: var(--hero-button); height: 100%; }
 .theater-loader {
   position: absolute;
   inset: 0;
-  z-index: 15;
-  text-align: center;
-  padding: 18px;
   display: flex;
   flex-direction: column;
+  gap: 16px;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  background: #f7efe3;
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--ink-primary);
+  text-align: center;
+  padding: 22px;
+  background: var(--page);
 }
-
+.theater-loader .text-link { min-height: 44px; }
 .theater-spinner {
   width: 34px;
   height: 34px;
   border-radius: 50%;
-  border: 3px solid rgba(214, 31, 38, 0.18);
+  border: 3px solid var(--border-soft);
   border-top-color: var(--brand-red);
-  animation: spin 0.75s linear infinite;
+  animation: spin .76s linear infinite;
 }
+@keyframes spin { to { transform: rotate(360deg); } }
 
-@keyframes spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-.theater-top {
-  position: absolute;
-  top: 16px;
-  left: 16px;
-  right: 16px;
-  z-index: 12;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  pointer-events: none;
-}
-
-.theater-top-left {
+.theater-panel {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  max-width: min(500px, calc(100% - 220px));
-  pointer-events: auto;
-}
-
-.theater-top-right {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  pointer-events: auto;
-  flex-shrink: 0;
-}
-
-.theater-title-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  padding: 9px 15px;
-  border-radius: 999px;
-  background: rgba(255, 251, 245, 0.94);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid var(--border-soft);
-  box-shadow: 0 8px 22px rgba(34, 22, 16, 0.10);
-  font-size: 14px;
-  color: var(--ink-secondary);
-  width: fit-content;
-}
-
-.theater-chef-icon {
-  color: var(--brand-red);
-  flex-shrink: 0;
-}
-
-.theater-title-pill strong {
-  color: var(--ink-primary);
-}
-
-.theater-dot {
-  width: 5px;
-  height: 5px;
-  border-radius: 50%;
-  background: var(--brand-red);
-}
-
-.theater-temp-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--brand-green);
-}
-
-/* Live Recipe Step Caption Banner inside the 3D Cooking Cinema */
-.theater-recipe-caption {
-  padding: 12px 16px;
-  border-radius: 16px;
-  background: rgba(244, 249, 252, 0.94);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(var(--accent-rgb), 0.16);
-  box-shadow: 0 12px 28px rgba(var(--ink-rgb), 0.13);
-}
-
-.theater-caption-head {
-  display: flex;
-  align-items: center;
-  gap: 9px;
-  flex-wrap: wrap;
-  margin-bottom: 4px;
-}
-
-.theater-step-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 9px;
-  border-radius: 999px;
-  background: var(--brand-red);
-  color: #ffffff;
-  font-size: 11.5px;
-  font-weight: 800;
-  letter-spacing: 0.01em;
-}
-
-.theater-caption-head strong {
-  font-size: 14.5px;
-  font-weight: 700;
-  color: var(--ink-primary);
-}
-
-.theater-recipe-caption p {
-  margin: 0;
-  font-size: 13px;
-  line-height: 1.42;
-  color: var(--ink-secondary);
-}
-
-.theater-recipe-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  height: 44px;
-  padding: 0 16px;
-  border-radius: 999px;
-  border: 1px solid var(--border-soft);
-  background: rgba(255, 251, 245, 0.94);
-  color: var(--ink-primary);
-  font-size: 13.5px;
-  font-weight: 700;
-  cursor: pointer;
-  box-shadow: 0 8px 22px rgba(34, 22, 16, 0.12);
-  transition: background 0.18s ease, color 0.18s ease, border-color 0.18s ease;
-}
-
-.theater-recipe-toggle:hover,
-.theater-recipe-toggle.is-active {
-  background: var(--brand-red);
-  color: #ffffff;
-  border-color: var(--brand-red);
-}
-
-/* 3D-Projected Leader-Line Callout Overlay (Zero React Re-Renders Per Frame!) */
-.theater-callout-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 8;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.theater-leader-svg {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
-}
-
-.theater-leader-line {
-  stroke: rgba(var(--accent-rgb), 0.72);
-  stroke-width: 1.75;
-  stroke-dasharray: 4 3;
-  transition: opacity 0.2s ease;
-}
-
-.theater-leader-dot {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  background: var(--brand-red);
-  border: 2px solid #ffffff;
-  box-shadow: 0 0 0 4px rgba(var(--accent-rgb), 0.24);
-  will-change: transform;
-}
-
-.theater-callout-card {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 248px;
-  padding: 11px 14px;
-  border-radius: 14px;
-  background: rgba(255, 251, 245, 0.93);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  border: 1px solid rgba(66, 42, 24, 0.15);
-  box-shadow: 0 12px 28px rgba(34, 22, 16, 0.16);
-  will-change: transform;
-}
-
-.theater-callout-kicker {
-  display: block;
-  font-size: 11px;
-  font-weight: 800;
-  color: var(--brand-green);
-  margin-bottom: 2px;
-}
-
-.theater-callout-card strong {
-  display: block;
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--ink-primary);
-  line-height: 1.25;
-}
-
-.theater-callout-card p {
-  margin: 3px 0 0;
-  font-size: 12.2px;
-  line-height: 1.35;
-  color: var(--ink-secondary);
-}
-
-/* Expandable Full Recipe Side Sheet inside Theater */
-.theater-recipe-drawer {
-  position: absolute;
-  top: 72px;
-  right: 16px;
-  bottom: 138px;
-  width: min(370px, calc(100% - 32px));
-  z-index: 14;
+  gap: clamp(16px, 3vh, 27px);
+  min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 20px;
-  border-radius: 20px;
-  background: rgba(255, 251, 245, 0.97);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
-  border: 1px solid var(--border-soft);
-  box-shadow: 0 20px 44px rgba(var(--ink-rgb), 0.22);
+  padding: clamp(22px, 3.2vw, 38px);
 }
-
-.drawer-head h3 {
-  margin: 0;
-  font-family: var(--font-display);
-  font-size: 26px;
-  font-weight: 600;
-  line-height: 1.1;
-}
-
-.drawer-meta {
-  display: inline-block;
-  margin-top: 4px;
-  font-size: 12.5px;
-  font-weight: 700;
-  color: var(--brand-green);
-}
-
-.drawer-block {
-  margin-top: 16px;
-}
-
-.drawer-block h4 {
-  margin: 0 0 8px;
-  font-size: 13px;
-  font-weight: 800;
-  text-transform: uppercase;
-  letter-spacing: 0.04em;
-  color: var(--ink-muted);
-}
-
-.drawer-block ul {
-  margin: 0;
-  padding-left: 18px;
-  font-size: 13.5px;
-  color: var(--ink-secondary);
+.theater-panel > * { flex-shrink: 0; }
+.theater-title-pill > span, .theater-caption-head {
   display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.drawer-block ol {
-  margin: 0;
-  padding-left: 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-
-.drawer-block ol li {
-  font-size: 13px;
-  color: var(--ink-secondary);
-  cursor: pointer;
-  padding: 6px 8px;
-  border-radius: 10px;
-  transition: background 0.15s ease;
-}
-
-.drawer-block ol li:hover {
-  background: var(--bg-surface);
-}
-
-.drawer-block ol li.is-current {
-  background: rgba(214, 31, 38, 0.09);
-  color: var(--ink-primary);
-}
-
-.drawer-block ol li strong {
-  display: block;
-  font-size: 13.5px;
-  color: var(--ink-primary);
-}
-
-.drawer-tip {
-  margin-top: 14px;
-  padding: 11px 13px;
-  border-radius: 12px;
-  background: #fff6e0;
-  border-left: 3px solid var(--brand-gold);
-  font-size: 12.8px;
-  line-height: 1.45;
-  color: #5b3a06;
-}
-
-/* 4-Step Recipe Stepper Pills in Bottom Bar */
-.theater-steps-bar {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: center;
+  flex-wrap: wrap;
   gap: 6px;
-}
-
-.theater-step-pill {
-  display: flex;
-  align-items: center;
-  gap: 7px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--border-soft);
-  background: rgba(255, 255, 255, 0.65);
-  color: var(--ink-secondary);
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-  text-align: left;
-  min-width: 0;
-  transition: background 0.16s ease, border-color 0.16s ease, color 0.16s ease;
-}
-
-.theater-step-pill .step-num {
-  width: 20px;
-  height: 20px;
-  border-radius: 50%;
-  background: rgba(66, 42, 24, 0.12);
-  color: var(--ink-primary);
-  font-size: 11px;
-  font-weight: 800;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  flex-shrink: 0;
-}
-
-.theater-step-pill .step-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.theater-step-pill.is-done {
-  border-color: rgba(var(--secondary-rgb), 0.25);
-  color: var(--brand-green);
-}
-
-.theater-step-pill.is-done .step-num {
-  background: var(--brand-green);
-  color: #ffffff;
-}
-
-.theater-step-pill.is-active {
-  background: rgba(var(--accent-rgb), 0.10);
-  border-color: var(--brand-red);
-  color: var(--ink-primary);
-  font-weight: 700;
-}
-
-.theater-step-pill.is-active .step-num {
-  background: var(--brand-red);
-  color: #ffffff;
-}
-
-.theater-close {
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  border: 1px solid var(--border-soft);
-  background: rgba(255, 251, 245, 0.94);
-  color: var(--ink-primary);
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  box-shadow: 0 8px 22px rgba(34, 22, 16, 0.12);
-}
-
-.theater-close:hover {
-  background: var(--brand-red);
-  color: #ffffff;
-  border-color: var(--brand-red);
-}
-
-.theater-bottom {
-  position: absolute;
-  left: 18px;
-  right: 18px;
-  bottom: 18px;
-  z-index: 10;
-  padding: 12px 16px 14px;
-  border-radius: 18px;
-  background: rgba(244, 249, 252, 0.92);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid var(--border-soft);
-  box-shadow: 0 12px 30px rgba(34, 22, 16, 0.12);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.theater-progress-track {
-  width: 100%;
-  height: 3px;
-  border-radius: 999px;
-  background: rgba(34, 22, 16, 0.1);
-  overflow: hidden;
-}
-
-.theater-progress-fill {
-  height: 100%;
-  background: linear-gradient(90deg, var(--brand-gold), var(--brand-red));
-  transition: width 0.12s linear;
-}
-
-.theater-bottom-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 14px;
-  flex-wrap: wrap;
-}
-
-.theater-dish-meta {
-  display: flex;
-  align-items: baseline;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.theater-price {
-  font-size: 20px;
-  font-weight: 700;
+  font-size: 13px;
+  font-weight: 750;
   color: var(--brand-red);
-  font-variant-numeric: tabular-nums;
 }
-
-.theater-weight {
-  font-size: 13.5px;
+.theater-title-pill svg + svg { margin-left: 14px; }
+.theater-title-pill strong {
+  display: block;
+  margin-top: 12px;
+  font: 600 clamp(28px, 2.4vw, 36px)/1.13 var(--font-display);
+  letter-spacing: -.035em;
+  text-wrap: balance;
+}
+.theater-steps-bar { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+.theater-step-pill {
+  min-height: 44px;
+  border-radius: 10px;
+  background: var(--bg-surface);
+  border: 1px solid var(--border-soft);
   color: var(--ink-secondary);
+  font-weight: 800;
 }
-
-.theater-actions {
+.theater-step-pill[aria-current=step] { background: var(--brand-red); color: white; border-color: var(--brand-red); }
+.theater-caption-head { gap: 5px 12px; color: var(--brand-green); }
+.theater-step-badge { color: var(--brand-red); }
+.theater-panel h3 { font-size: 19px; line-height: 1.35; margin: 12px 0 8px; letter-spacing: -.02em; }
+.theater-recipe-caption p, .theater-recipe-drawer { font-size: 16px; line-height: 1.56; color: var(--ink-secondary); }
+.theater-navigation { margin-top: auto; display: grid; grid-template-columns: .85fr 1.15fr; gap: 10px; }
+.theater-navigation .button { min-height: 48px; padding: 0 12px; }
+.theater-navigation button:disabled { opacity: .48; cursor: default; transform: none; }
+.theater-order {
   display: flex;
   align-items: center;
   gap: 8px;
-  flex-wrap: wrap;
+  padding-top: 21px;
+  border-top: 1px solid var(--border-soft);
+}
+.theater-product { margin-right: auto; text-align: left; color: var(--brand-red); }
+.theater-product .price { display: block; font-size: 12px; margin-top: 3px; }
+.theater-product .price b { font-size: 13px; }
+.btn-theater-outline { border: 1px solid var(--border-strong); }
+.btn-theater-primary { padding: 0 16px; background: var(--brand-green); color: white; }
+.theater-recipe-drawer { font-size: 15px; }
+.theater-recipe-drawer h3, .theater-recipe-drawer strong, .theater-recipe-drawer b { color: var(--ink-primary); }
+.theater-recipe-drawer h3:first-child { margin-top: 0; }
+.theater-recipe-drawer ul { padding-left: 20px; }
+.theater-recipe-drawer ol { padding: 0; list-style: none; }
+.theater-recipe-drawer button {
+  display: block;
+  width: 100%;
+  text-align: left;
+  border-top: 1px solid var(--border-soft);
+  padding: 12px 0;
+}
+.theater-recipe-drawer strong, .theater-recipe-drawer b { display: block; margin-bottom: 4px; }
+.theater-recipe-drawer [aria-current] strong { color: var(--brand-red); }
+.theater-recipe-drawer p { padding: 16px; border-radius: 12px; background: var(--bg-surface); }
+
+@media (hover: hover) {
+  .theater-top button:hover, .theater-tools button:hover, .btn-theater-outline:hover,
+  .theater-step-pill:hover { background: var(--ink-primary); color: white; }
+  .theater-product:hover, .theater-recipe-drawer button:hover strong { text-decoration: underline; }
 }
 
-.btn-theater-ghost,
-.btn-theater-outline,
-.btn-theater-primary {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 7px;
-  height: 42px;
-  padding: 0 16px;
-  border-radius: 999px;
-  font-size: 13.5px;
-  font-weight: 600;
-  text-decoration: none;
-  cursor: pointer;
-  white-space: nowrap;
+@media (max-width: 1020px), (max-height: 720px) {
+  .theater-panel { padding: 23px; gap: 16px; }
+  .theater-order { padding-top: 16px; }
+  .theater-title-pill strong { font-size: 26px; margin-top: 7px; }
+  .theater-panel h3 { margin: 7px 0 6px; font-size: 17px; }
+  .theater-recipe-caption p { font-size: 15px; }
 }
 
-.btn-theater-ghost {
-  border: 1px solid var(--border-soft);
-  background: var(--bg-surface);
-  color: var(--ink-primary);
+@media (max-width: 840px) and (orientation: portrait), (max-width: 620px) {
+  .theater-backdrop { width: 100%; height: 100dvh; border-radius: 0; }
+  .theater-frame { grid-template-columns: 1fr; grid-template-rows: minmax(0, 1fr) min(49dvh, 410px); }
+  .theater-panel { gap: 12px; padding: 18px 20px max(14px, env(safe-area-inset-bottom)); }
+  .theater-title-pill strong { font-size: clamp(22px, 5.7vw, 30px); margin-top: 0; }
+  .theater-title-pill > span { display: none; }
+  .theater-steps-bar { gap: 6px; }
+  .theater-step-pill { min-height: 40px; font-size: 14px; }
+  .theater-caption-head { font-size: 12px; }
+  .theater-recipe-caption h3 { margin: 5px 0; font-size: 16px; }
+  .theater-recipe-caption p { font-size: 14px; line-height: 1.5; }
+  .theater-navigation .button { min-height: 44px; font-size: 14px; }
+  .theater-order { padding-top: 11px; }
 }
 
-.btn-theater-outline {
-  border: 1.5px solid var(--border-strong);
-  background: #ffffff;
-  color: var(--ink-primary);
+@media (max-width: 880px), (max-height: 620px) {
+  .theater-top, .theater-tools { left: 12px; right: 12px; gap: 7px; }
+  .theater-top { top: max(12px, env(safe-area-inset-top)); }
+  .theater-tools { bottom: 15px; }
+  .theater-top button, .theater-hint, .theater-tools button, .theater-order > * {
+    min-height: 40px; min-width: 40px; font-size: 13px; gap: 6px;
+  }
+  .theater-hint, .theater-recipe-toggle, .theater-tools .theater-play, .btn-theater-primary { padding-inline: 13px; }
+  .theater-hint { font-size: 12px; }
 }
 
-.btn-theater-primary {
-  border: none;
-  background: var(--brand-green);
-  color: #ffffff;
+@media (max-height: 745px) and (orientation: portrait), (max-width: 360px) {
+  .theater-frame { grid-template-rows: minmax(0, 1fr) min(53dvh, 364px); }
+  .theater-panel { padding: 13px 15px max(12px, env(safe-area-inset-bottom)); gap: 9px; }
+  .theater-title-pill strong { font-size: 20px; }
+  .theater-recipe-caption h3 { font-size: 15px; margin: 4px 0; }
+  .theater-recipe-caption p { font-size: 13px; }
+  .theater-navigation .button { min-height: 40px; }
+  .theater-order { padding-top: 8px; }
+  .theater-hint { padding: 0 9px; font-size: 11px; }
+  .theater-product svg { display: none; }
 }
 
-@media (max-width: 680px) {
-  .theater-backdrop {
-    padding: 0;
-  }
-
-  .theater-frame {
-    width: 100%;
-    height: 100dvh;
-    border-radius: 0;
-  }
-
-  .theater-top {
-    top: max(10px, env(safe-area-inset-top));
-    left: 10px;
-    right: 10px;
-  }
-
-  .theater-top-left {
-    max-width: calc(100% - 102px);
-    gap: 6px;
-  }
-
-  .theater-title-pill {
-    max-width: 100%;
-    padding: 7px 11px;
-    font-size: 12px;
-    gap: 6px;
-    flex-wrap: wrap;
-  }
-
-  .theater-temp-chip {
-    font-size: 11px;
-  }
-
-  .theater-recipe-caption {
-    padding: 9px 11px;
-    border-radius: 12px;
-  }
-
-  .theater-caption-head strong {
-    font-size: 12.5px;
-  }
-
-  .theater-recipe-caption p {
-    font-size: 11.5px;
-    line-height: 1.35;
-  }
-
-  .theater-recipe-toggle span {
-    display: none;
-  }
-
-  .theater-recipe-toggle {
-    width: 44px;
-    height: 44px;
-    padding: 0;
-    justify-content: center;
-  }
-
-  .theater-close {
-    width: 44px;
-    height: 44px;
-  }
-
-  .theater-callout-layer {
-    display: none;
-  }
-
-  .theater-steps-bar {
-    gap: 4px;
-  }
-
-  .theater-step-pill {
-    padding: 5px 6px;
-    justify-content: center;
-  }
-
-  .theater-step-pill .step-label {
-    display: none;
-  }
-
-  .theater-bottom {
-    left: 10px;
-    right: 10px;
-    bottom: max(12px, env(safe-area-inset-bottom));
-    padding: 10px 12px;
-  }
-
-  .theater-actions {
-    width: 100%;
-  }
-
-  .btn-theater-ghost,
-  .btn-theater-outline,
-  .btn-theater-primary {
-    flex: 1;
-    padding: 0 10px;
-    font-size: 12.5px;
-  }
+@media (orientation: landscape) and (max-height: 550px) {
+  .theater-backdrop { width: 100%; height: 100dvh; border-radius: 0; }
+  .theater-frame { grid-template-columns: minmax(0, 1fr) min(46vw, 345px); grid-template-rows: 1fr; }
+  .theater-panel { padding: 15px 17px; gap: 10px; }
+  .theater-title-pill > span { display: none; }
+  .theater-title-pill strong { margin: 0; font-size: 21px; }
+  .theater-hint { display: none; }
+  .theater-recipe-toggle { margin-right: auto; }
+  .theater-order { flex-wrap: wrap; padding-top: 9px; }
 }
