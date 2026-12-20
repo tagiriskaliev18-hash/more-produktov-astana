@@ -1,7 +1,7 @@
-import { ArrowUpRight, ChevronDown, Clock3, Instagram, MapPin, Navigation, Phone, Play, ShoppingBag } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Clock3, Instagram, MapPin, Navigation, Phone, ShoppingBag } from 'lucide-react';
 import { DISHES, SHOP_INFO as shop, STOREFRONT, STORE_HIGHLIGHTS, buildWhatsAppInquiryUrl, type DishProduct } from '../data/products';
 import { UralskShopMap } from './UralskShopMap';
-import { asset, Price, WhatsApp } from './Shopping';
+import { asset, CookButton, Price, WhatsApp } from './Shopping';
 
 interface RecipeProps {
   dish: DishProduct;
@@ -28,7 +28,7 @@ export function Recipes({ dish, select, showProduct, cook }: RecipeProps) {
           <div className="recipe-photo">
             <img src={asset(`images/recipes/${dish.id}.webp`)} width="912" height="684"
               loading="lazy" alt={`Вариант подачи — ${dish.name}`}/>
-            <button className="button" onClick={cook}><Play size={17} fill="currentColor" />Готовить в 3D</button>
+            <CookButton dish={dish} cook={cook}/>
           </div>
           <div className="recipe-copy">
             <p className="timing">

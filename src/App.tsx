@@ -9,7 +9,7 @@ import {
 } from './data/products';
 import { changeCount, getOrder, parseBasket, storageKey, type Basket } from './data/basket';
 import { AinushaLogo } from './ui/AinushaLogo';
-import { asset, Cart, Modal, Price, ProductDetails, Purchase, WhatsApp } from './ui/Shopping';
+import { asset, Cart, CookButton, Modal, Price, ProductDetails, Purchase, WhatsApp } from './ui/Shopping';
 import { Recipes, StoreSections } from './ui/StoreSections';
 
 const CookingTheater = lazy(async () => {
@@ -30,7 +30,7 @@ const categories = [
   ['all', 'Все товары'], ['fish', 'Рыба'], ['caviar', 'Икра'], ['prepared', store.other],
 ] as const;
 const nav = [
-  ['menu', 'Каталог'], ['recipes', 'Рецепты'], ['offers', store.offersTitle], ['visit', 'Контакты'],
+  ['menu', 'Каталог'], ['recipes', '3D-рецепты'], ['offers', store.offersTitle], ['visit', 'Контакты'],
 ];
 const benefits = [
   { Icon: Fish, title: 'Прямые поставки', note: 'Карелия и Камчатка' },
@@ -99,6 +99,12 @@ export function App() {
   }
 
   const close = () => setPanel(null);
+  function cook(dish: DishProduct) {
+    close();
+    setRecipe(dish);
+    setCooking({dish, stage: null});
+  }
+
   function showSection(id: string) {
     close();
     requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
@@ -158,10 +164,13 @@ export function App() {
                 </a>
               </div>
             </div>
-            <button className="feature" onClick={() => setPanel(featured)}>
-              <span><strong>{featured.shortName}</strong><Price dish={featured}/></span>
-              <span className="feature-arrow"><ArrowUpRight size={21}/></span>
-            </button>
+            <div className="hero-feature">
+              <button className="feature" onClick={() => setPanel(featured)}>
+                <span><strong>{featured.shortName}</strong><Price dish={featured}/></span>
+                <ArrowUpRight size={18}/>
+              </button>
+              <CookButton dish={featured} cook={() => cook(featured)}/>
+            </div>
           </div>
         </section>
         <div className="benefits">
@@ -195,6 +204,7 @@ export function App() {
                     {dish.name}
                   </button>
                 </h3>
+                <CookButton dish={dish} cook={() => cook(dish)}/>
                 <div className="product-foot">
                   <Price dish={dish} />
                   <Purchase dish={dish} count={basket[dish.id] ?? 0} change={change}/>
@@ -206,7 +216,7 @@ export function App() {
         </section>
 
         <Recipes dish={recipe} select={setRecipe} showProduct={() => setPanel(recipe)}
-          cook={() => setCooking({dish: recipe, stage: null})}/>
+          cook={() => cook(recipe)}/>
         <StoreSections />
       </main>
 
@@ -237,7 +247,7 @@ export function App() {
       )}
       {panel && typeof panel === 'object' && (
         <Modal close={close} label={panel.name} variant="detail">
-          <ProductDetails dish={panel} change={change} count={basket[panel.id] ?? 0}
+          <ProductDetails dish={panel} change={change} count={basket[panel.id] ?? 0} cook={() => cook(panel)}
             openCart={() => setPanel('cart')} openRecipe={() => {setRecipe(panel); showSection('recipes');}}/>
         </Modal>
       )}

@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, type ReactNode } from 'react';
-import { ArrowRight, BookOpen, Minus, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
+import { ArrowRight, BookOpen, Minus, Play, Plus, ShoppingBag, Trash2, X } from 'lucide-react';
 import {
   buildWhatsAppInquiryUrl, formatTenge, SHOP_INFO, type DishId, type DishProduct,
 } from '../data/products';
@@ -81,12 +81,21 @@ export function Modal({children, close, label, variant}: ModalProps) {
   );
 }
 
+export function CookButton({dish, cook}: {dish: DishProduct; cook: () => void}) {
+  return (
+    <button className="button cook-button" aria-label={`Готовить в 3D — ${dish.name}`} onClick={cook}>
+      <Play size={16} fill="currentColor" aria-hidden="true"/>Готовить в 3D
+    </button>
+  );
+}
+
 interface ProductProps extends PurchaseProps {
+  cook: () => void;
   openRecipe: () => void;
   openCart: () => void;
 }
 
-export function ProductDetails({dish, count, change, openRecipe, openCart}: ProductProps) {
+export function ProductDetails({dish, count, change, cook, openRecipe, openCart}: ProductProps) {
   return (
     <>
       <img className="detail-photo" src={asset(dish.image)} width="758" height="502" alt={dish.name}/>
@@ -94,9 +103,12 @@ export function ProductDetails({dish, count, change, openRecipe, openCart}: Prod
         <h2>{dish.name}</h2>
         <p>{dish.tagline}</p>
         <p className="ingredients"><b>Состав</b> {dish.composition}</p>
-        <button className="text-link" onClick={openRecipe}>
-          <BookOpen size={18}/> Рецепт · {dish.cookTime} <ArrowRight size={17}/>
-        </button>
+        <div className="detail-recipes">
+          <CookButton dish={dish} cook={cook}/>
+          <button className="text-link" onClick={openRecipe}>
+            <BookOpen size={17}/> Рецепт · {dish.cookTime}
+          </button>
+        </div>
         <div className="detail-buy">
           <Price dish={dish} />
           <Purchase dish={dish} count={count} change={change} full />
