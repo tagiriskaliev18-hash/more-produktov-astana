@@ -63,7 +63,7 @@ function Editor({present,change,preview}: EditorProps) {
       <button className="plain copy" onClick={copy}>{copied?<><Check size={18}/>Ссылка скопирована</>:<><Copy size={18}/>Скопировать ссылку</>}</button>
       {manual && <label>Скопируйте ссылку<input autoFocus readOnly value={url} onFocus={e=>e.currentTarget.select()}/></label>}
     </div>
-    <p className="notice">{voucher.token?'ПИН передайте получателю отдельно. Не пишите его в поздравлении.':'Это образец. Его можно переслать для просмотра, оплатить им покупку нельзя.'}</p>
+    <p className="notice">{voucher.token?'ПИН передайте получателю отдельно. Не пишите его в поздравлении.':'Впишите имя и пожелание, чтобы посмотреть, как будет выглядеть подарок.'}</p>
   </main>;
 }
 

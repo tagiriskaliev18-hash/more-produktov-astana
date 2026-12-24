@@ -19,9 +19,11 @@ export async function picture(voucher: Voucher) {
   ctx.fillStyle = '#092f42';
   ctx.textAlign = 'center';
   ctx.font = '800 57px Manrope, sans-serif';
-  ctx.fillText(numberLabel(voucher.number), 1560, 942);
-  ctx.font = '600 38px Manrope, sans-serif';
-  ctx.fillText(voucher.number ? 'Назовите ПИН на кассе' : 'Не для оплаты', 1560, 1008);
+  ctx.fillText(numberLabel(voucher.number), 1560, voucher.number ? 942 : 975);
+  if (voucher.number) {
+    ctx.font = '600 38px Manrope, sans-serif';
+    ctx.fillText('Назовите ПИН на кассе', 1560, 1008);
+  }
   return new Promise<string>((resolve, reject) => {
     c.toBlob(blob => blob ? resolve(URL.createObjectURL(blob)) : reject(new Error('Ошибка изображения')), 'image/jpeg', .96);
   });
