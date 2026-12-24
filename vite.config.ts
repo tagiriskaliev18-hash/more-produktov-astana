@@ -8,6 +8,7 @@ export default defineConfig({
     target: 'es2022',
     chunkSizeWarningLimit: 900,
     rollupOptions: {
+      input: { store: 'index.html', gift: 'gift/index.html' },
       output: {
         manualChunks: {
           three: ['three'],
