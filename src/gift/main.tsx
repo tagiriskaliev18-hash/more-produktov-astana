@@ -1,13 +1,13 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { Check, Copy, Eye, Send, Share2 } from 'lucide-react';
+import { Check, Copy, Eye, Send } from 'lucide-react';
 import '@fontsource/manrope/600.css';
 import '@fontsource/manrope/800.css';
 import '@fontsource/playfair-display/500.css';
 import '@fontsource/playfair-display/500-italic.css';
 import { readPresent, giftLink, type Present } from './voucher';
 import { cleanGreeting, type Greeting } from './message';
-import { picture, numberLabel } from './picture';
+import { picture } from './picture';
 import { Envelope } from './Envelope';
 import './present.css';
 
@@ -22,29 +22,48 @@ type EditorProps = {present: Present; change: (g: Greeting) => void; preview: ()
 function Editor({present,change,preview}: EditorProps) {
   const { voucher, greeting } = present;
   const [copied,setCopied] = useState(false);
-  const [manual,setManual] = useState(false);
-  const url = giftLink(voucher,greeting);
-  const heading = 'Для тебя подарок из «Море продуктов»';
-  const link = 'https://wa.me/?text=' + encodeURIComponent(heading+'\n'+url);
+  const [manual,setManual] = useState('');
+  const [busy,setBusy] = useState(false);
+  const [problem,setProblem] = useState('');
+  const recipient = useRef<HTMLInputElement>(null);
+  const heading = '🎁 Тебе подарок из «Море продуктов»! Открой конверт по ссылке.';
   useEffect(()=>{
     setCopied(false);
-    setManual(false);
-  },[url]);
-  async function copy() {
-    try { await navigator.clipboard.writeText(url); setCopied(true); }
-    catch { setManual(true); }
+    setManual('');
+    setProblem('');
+  },[greeting]);
+  function checkName() {
+    if (cleanGreeting(greeting).to) return true;
+    recipient.current?.setCustomValidity('Напишите, кому адресован подарок');
+    recipient.current?.reportValidity();
+    return false;
   }
-  async function share() {
-    try { await navigator.share({title:heading,text:heading,url}); }
-    catch (e) { if ((e as Error).name!=='AbortError') setManual(true); }
+  async function send(whatsapp:boolean) {
+    if (busy || !checkName()) return;
+    setBusy(true);
+    setProblem('');
+    try {
+      const url = await giftLink(voucher,greeting);
+      if(whatsapp) {
+        setManual(url);
+        location.assign('https://wa.me/?text=' + encodeURIComponent(heading+'\n'+url));
+      } else {
+        try { await navigator.clipboard.writeText(url); setCopied(true); setManual(''); }
+        catch { setManual(url); }
+      }
+    } catch(e) {
+      setProblem(e instanceof Error && e.message==='Сертификат уже использован' ? e.message :
+        'Не получилось подготовить ссылку. Проверьте интернет и повторите попытку.');
+    } finally { setBusy(false); }
   }
   return <main className="composer">
-    <h1>Для близких</h1>
-    <p className="subtitle">{voucher.amount} 000 ₸{voucher.number && <> <span>·</span> {numberLabel(voucher.number)}</>}</p>
-    <div className="form">
+    <h1>Подпишите подарок</h1>
+    <p className="subtitle">Сертификат на {voucher.amount} 000 ₸</p>
+    <p className="intro">Укажите, кому дарите сертификат. Добавьте пару тёплых слов и отправьте открытку.</p>
+    <fieldset className="form" disabled={busy}>
       <div className="pair">
-        <label>Кому<input maxLength={32} autoComplete="off" value={greeting.to} placeholder="Мама"
-          onChange={e=>change({...greeting,to:e.target.value})}/></label>
+        <label>Кому<input ref={recipient} required maxLength={32} autoComplete="off" value={greeting.to} placeholder="Мама"
+          onChange={e=>{e.target.setCustomValidity('');change({...greeting,to:e.target.value})}}/></label>
         <label>От кого<input maxLength={32} autoComplete="off" value={greeting.from} placeholder="Твой сын"
           onChange={e=>change({...greeting,from:e.target.value})}/></label>
       </div>
@@ -55,15 +74,15 @@ function Editor({present,change,preview}: EditorProps) {
       <div className="choices">{wishes.map(([title,note])=>
         <button type="button" key={title} aria-pressed={greeting.note===note} onClick={()=>change({...greeting,note})}>{title}</button>)}
       </div>
-      <button className="plain preview" onClick={preview}><Eye size={19}/>Посмотреть открытку</button>
+      <button className="plain preview" onClick={()=>{if(checkName())preview()}}><Eye size={19}/>Посмотреть открытку</button>
       <div className="share-row">
-        <a className="primary" target="_blank" rel="noreferrer" href={link}><Send size={18}/>Отправить в WhatsApp</a>
-        {typeof navigator.share==='function' && <button className="icon secondary" onClick={share} aria-label="Поделиться"><Share2 size={20}/></button>}
+        <button className="primary" onClick={()=>send(true)}><Send size={18}/>{busy?'Готовим ссылку…':'Отправить в WhatsApp'}</button>
       </div>
-      <button className="plain copy" onClick={copy}>{copied?<><Check size={18}/>Ссылка скопирована</>:<><Copy size={18}/>Скопировать ссылку</>}</button>
-      {manual && <label>Скопируйте ссылку<input autoFocus readOnly value={url} onFocus={e=>e.currentTarget.select()}/></label>}
-    </div>
-    <p className="notice">{voucher.token?'ПИН передайте получателю отдельно. Не пишите его в поздравлении.':'Впишите имя и пожелание, чтобы посмотреть, как будет выглядеть подарок.'}</p>
+      <button className="secondary copy" aria-live="polite" onClick={()=>send(false)}>{copied?<><Check size={18}/>Ссылка скопирована</>:<><Copy size={18}/>Скопировать ссылку</>}</button>
+      {manual && <label>Ссылка для получателя<input readOnly value={manual} onFocus={e=>e.currentTarget.select()}/></label>}
+      {problem && <p role="alert" className="notice">{problem}</p>}
+    </fieldset>
+    {voucher.token && <p className="notice">Отправьте ссылку только получателю. В магазине ему достаточно показать сертификат с телефона.</p>}
   </main>;
 }
 
@@ -74,8 +93,12 @@ function GiftPage({initial,src}: {initial:Present;src:string}) {
     setMode(next);
     window.scrollTo(0,0);
   }
+  if(initial.voucher.used) return <main className="error">
+    <h1>Сертификат уже использован</h1>
+    <p>Спасибо, что заглянули в «Море продуктов»!</p>
+  </main>;
   return <>
-    {!initial.voucher.token && <nav className="samples" aria-label="Номинал сертификата">
+    {!initial.voucher.token && !initial.greeting.to && <nav className="samples" aria-label="Номинал сертификата">
       {[10,20,30].map(value=><a key={value} href={`#demo=${value}${mode==='edit'?'&edit':''}`}
         aria-current={value===initial.voucher.amount?'page':undefined}>{value} 000 ₸</a>)}
     </nav>}

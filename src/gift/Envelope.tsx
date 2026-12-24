@@ -65,16 +65,25 @@ export function Envelope({present, image, edit, preview}: Props) {
   const stage = useRef<HTMLDivElement>(null);
   const previous = useRef<DOMRect | null>(null);
   const demo = !voucher.token;
+  const automatic = !demo || preview || Boolean(greeting.to || greeting.from || greeting.note);
   const isOpen = state==='opened';
   const label = numberLabel(voucher.number);
   const greetingSize = Array.from(greeting.to).length;
   const titleClass = greetingSize>18 ? 'long' : greetingSize>10 ? 'medium' : '';
   const art = <img className="gift-image" src={image} alt={`Подарочный сертификат на ${voucher.amount} 000 тенге, ${label}`}/>;
+  const details = voucher.number && <div className="receipt">
+    <div className="serial">{label}</div>
+  </div>;
   function open() {
     if(state!=='sealed') return;
     setState(matchMedia('(prefers-reduced-motion: reduce)').matches?'opened':'opening');
   }
   useEffect(()=>{
+    if(state==='sealed' && automatic) {
+      const reduced = matchMedia('(prefers-reduced-motion: reduce)').matches;
+      const timeout = window.setTimeout(()=>setState(reduced?'opened':'opening'),reduced?0:1050);
+      return ()=>clearTimeout(timeout);
+    }
     if(state==='opening') {
       const timeout = window.setTimeout(()=>{
         previous.current = stage.current?.getBoundingClientRect() ?? null;
@@ -83,7 +92,7 @@ export function Envelope({present, image, edit, preview}: Props) {
       return ()=>clearTimeout(timeout);
     }
     if(state==='opened') replay.current?.focus({preventScroll:true});
-  },[state]);
+  },[state,automatic]);
   useLayoutEffect(()=>{
     const before = previous.current;
     const el = stage.current;
@@ -116,13 +125,15 @@ export function Envelope({present, image, edit, preview}: Props) {
       {isOpen ? <section className="after" aria-live="polite">
         <p className="wish">{greeting.note || 'Пусть будет больше тёплых встреч за одним столом!'}</p>
         {greeting.from && <p className="signature">{greeting.from}</p>}
-        {!demo && <div className="serial">{label}</div>}
-        {!demo && <p className="pin-note">На кассе покажите сертификат и назовите ПИН, который получили отдельно.</p>}
+        {details}
+        {voucher.number && <button className="primary show-counter" onClick={()=>dialog.current?.showModal()}>
+          <Maximize2 size={18}/>Показать на кассе
+        </button>}
         <div className="actions">
           <button className="secondary icon" ref={replay} onClick={rewind} aria-label="Повторить анимацию"><RotateCcw size={20}/></button>
-          <a className="primary" download={`Море продуктов ${voucher.number || voucher.amount + ' 000 ₸'}.jpg`} href={image}>
+          {!preview && <a className={demo?'primary':'plain'} download={`Море продуктов ${voucher.number || voucher.amount + ' 000 ₸'}.jpg`} href={image}>
             <Download size={19}/> Сохранить сертификат
-          </a>
+          </a>}
         </div>
         <a className="plain address" href="https://2gis.kz/astana/geo/70030076523488022" target="_blank" rel="noreferrer">
           <MapPin size={17}/>Астана, Бокейхана, 16
@@ -130,15 +141,15 @@ export function Envelope({present, image, edit, preview}: Props) {
         <p className="entrance">Вход в «Гастроном № 1», рыбный отдел</p>
         <dialog ref={dialog} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}} aria-label="Сертификат для кассы">
           <button type="button" className="icon secondary" onClick={()=>dialog.current?.close()} aria-label="Закрыть"><X/></button>
-          {art}{!demo && <strong>{label}</strong>}
+          {art}{details}
         </dialog>
       </section> : <div className="before">
         {greeting.from && <p className="sender">{greeting.from}</p>}
-        <button type="button" ref={openButton} disabled={state!=='sealed'} className="primary unwrap" onClick={open}>
+        {!automatic && <button type="button" ref={openButton} disabled={state!=='sealed'} className="primary unwrap" onClick={open}>
           <Gift size={21}/>Открыть подарок
-        </button>
+        </button>}
       </div>}
-      {(preview || demo || !greeting.note && !greeting.from && !greeting.to) &&
+      {(preview || !automatic) &&
         <button className="plain personalize" disabled={state==='opening'} onClick={edit}>{preview?'Вернуться к поздравлению':'Подписать и подарить'}</button>}
     </main>
   );
