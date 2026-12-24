@@ -116,12 +116,12 @@ export function Envelope({present, image, edit, preview}: Props) {
       {isOpen ? <section className="after" aria-live="polite">
         <p className="wish">{greeting.note || 'Пусть будет больше тёплых встреч за одним столом!'}</p>
         {greeting.from && <p className="signature">{greeting.from}</p>}
-        <div className="serial">{demo?'Образец':label}</div>
+        {!demo && <div className="serial">{label}</div>}
         {!demo && <p className="pin-note">На кассе покажите сертификат и назовите ПИН, который получили отдельно.</p>}
         <div className="actions">
           <button className="secondary icon" ref={replay} onClick={rewind} aria-label="Повторить анимацию"><RotateCcw size={20}/></button>
-          <a className="primary" download={`Море продуктов ${voucher.number || 'образец'}.jpg`} href={image}>
-            <Download size={19}/> Сохранить {demo?'образец':'сертификат'}
+          <a className="primary" download={`Море продуктов ${voucher.number || voucher.amount + ' 000 ₸'}.jpg`} href={image}>
+            <Download size={19}/> Сохранить сертификат
           </a>
         </div>
         <a className="plain address" href="https://2gis.kz/astana/geo/70030076523488022" target="_blank" rel="noreferrer">
@@ -130,7 +130,7 @@ export function Envelope({present, image, edit, preview}: Props) {
         <p className="entrance">Вход в «Гастроном № 1», рыбный отдел</p>
         <dialog ref={dialog} onClick={e=>{if(e.target===e.currentTarget)dialog.current?.close()}} aria-label="Сертификат для кассы">
           <button type="button" className="icon secondary" onClick={()=>dialog.current?.close()} aria-label="Закрыть"><X/></button>
-          {art}<strong>{demo?'Образец':label}</strong>
+          {art}{!demo && <strong>{label}</strong>}
         </dialog>
       </section> : <div className="before">
         {greeting.from && <p className="sender">{greeting.from}</p>}

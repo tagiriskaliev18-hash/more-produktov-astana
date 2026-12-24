@@ -24,7 +24,7 @@ function Editor({present,change,preview}: EditorProps) {
   const [copied,setCopied] = useState(false);
   const [manual,setManual] = useState(false);
   const url = giftLink(voucher,greeting);
-  const heading = voucher.token ? 'Для тебя подарок из «Море продуктов»' : 'Образец подарочной открытки «Море продуктов»';
+  const heading = 'Для тебя подарок из «Море продуктов»';
   const link = 'https://wa.me/?text=' + encodeURIComponent(heading+'\n'+url);
   useEffect(()=>{
     setCopied(false);
@@ -40,7 +40,7 @@ function Editor({present,change,preview}: EditorProps) {
   }
   return <main className="composer">
     <h1>Для близких</h1>
-    <p className="subtitle">{voucher.amount} 000 ₸ <span>·</span> {numberLabel(voucher.number)}</p>
+    <p className="subtitle">{voucher.amount} 000 ₸{voucher.number && <> <span>·</span> {numberLabel(voucher.number)}</>}</p>
     <div className="form">
       <div className="pair">
         <label>Кому<input maxLength={32} autoComplete="off" value={greeting.to} placeholder="Мама"
@@ -75,8 +75,7 @@ function GiftPage({initial,src}: {initial:Present;src:string}) {
     window.scrollTo(0,0);
   }
   return <>
-    {!initial.voucher.token && <nav className="samples" aria-label="Образцы сертификатов">
-      <span>Образец</span>
+    {!initial.voucher.token && <nav className="samples" aria-label="Номинал сертификата">
       {[10,20,30].map(value=><a key={value} href={`#demo=${value}${mode==='edit'?'&edit':''}`}
         aria-current={value===initial.voucher.amount?'page':undefined}>{value} 000 ₸</a>)}
     </nav>}
